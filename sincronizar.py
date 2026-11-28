@@ -152,10 +152,14 @@ def gerar_links_fotos_reval(reval_token, sku):
                     with open(f"fotos/{nome_arq}", "wb") as f_img:
                         f_img.write(base64.b64decode(b64_data))
                     if repo:
-                        link_direto = f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"
+                        link_direto = f"https://raw.githubusercontent.com{repo}/main/fotos/{nome_arq}"
+                        externas.append({"link": link_direto})
     except Exception as e:
         print("Erro foto:", sku, str(e)[:120], flush=True)
+    if externas:
+        os.system('git config user.name "bot" && git config user.email "bot@:github.com" && git add fotos && git commit -m "fotos" && git push || true')
     return externas
+
 
 
 
