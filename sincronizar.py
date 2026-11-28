@@ -202,8 +202,14 @@ def sincronizar():
         disponivel = est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONIVEL") or (est_raw.isdigit() and int(est_raw) > 10)
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
-        nome = str(item.get("descricao") or item.get("nome") or f"Produto {sku}").strip()[:120]
-        desc_curta = str(item.get("dadosAdicionais") or nome).strip()
+        titulo_site = str(item.get("dadosAdicionais") or item.get("descricaoSite") or item.get("descricaoCompleta") or "").strip()
+        desc_base = str(item.get("descricao") or item.get("nome") or f"Produto {sku}").strip()
+        marca_txt = str(item.get("marca") or "").strip()
+        nome = titulo_site if len(titulo_site) > len(desc_base) else desc_base
+        if marca_txt and marca_txt.upper() not in nome.upper():
+            nome = f"{nome} {marca_txt}"
+        nome = nome[:120]
+        desc_curta = titulo_site or nome
         preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda")or item.get("prrecoUnitario") or item.get("valor"))
         if preco_custo <= 0:
             continue
