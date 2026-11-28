@@ -157,7 +157,9 @@ def gerar_links_fotos_reval(reval_token, sku):
     except Exception as e:
         print("Erro foto:", sku, str(e)[:120], flush=True)
     if externas:
-        os.system('git config user.name "bot" && git config user.email "bot@:github.com" && git add fotos && git commit -m "fotos" && git push || true')
+        tok = os.getenv("GITHUB_TOKEN", "")
+        os.system(f'git config user.name "bot" && git config user.email "bot@github.com" && git add fotos && git commit -m "fotos" && git push https://x-access-token:{tok}@github.com{repo}.git main || true')
+        time.sleep(5)
     return externas
 
 
