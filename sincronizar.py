@@ -140,7 +140,7 @@ def gerar_links_fotos_reval(reval_token, sku):
 
             os.makedirs("fotos", exist_ok=True)
             repo = os.getenv("GITHUB_REPOSITORY", "")
-                for idx, img in enumerate(lista[:6]):
+            for idx, img in enumerate(lista[:6]):
                     if not isinstance(img, dict):
                         continue
                     b64_data = img.get("arquivo")
