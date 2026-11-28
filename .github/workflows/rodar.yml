@@ -30,6 +30,7 @@ jobs:
           BLING_CLIENT_ID: ${{ secrets.BLING_CLIENT_ID }}
           BLING_CLIENT_SECRET: ${{ secrets.BLING_CLIENT_SECRET }}
           BLING_AUTH_CODE: ${{ secrets.BLING_AUTH_CODE }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python sincronizar.py
 
       - name: Salvar token atualizado do Bling
