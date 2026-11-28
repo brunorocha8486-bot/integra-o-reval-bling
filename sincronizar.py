@@ -138,21 +138,21 @@ def gerar_links_fotos_reval(reval_token, sku):
             else:
                 lista = dados.get("models") or dados.get("data") or []
 
-            for idx, img in enumerate(lista[:6]):
-                if not isinstance(img, dict):
-                    continue
-                b64_data = img.get("arquivo")
-                if not b64_data:
-                    continue
-                r_up = requests.post(IMG_HOST_URL,
-                    data={"key": "dfe01a854e6364a85a2449f4e897cbe6", "image": b64_data},
-                    timeout=20
-                )
-                if r_up.status_code == 200 and r_up.text.strip():
-                    link_direto = r_up.json().get("data", {}).get("url", "")
-                    link_direto = "https://" + link_direto.split("://")[-1] if "://" in link_direto else link_direto
-                    if link_direto.startswith("http"):
-                        externas.append({"link": link_direto})
+            os.makedirs("fotos", exist_ok=True)
+                repo = os.getenv("GITHUB_REPOSITORY", "")
+                for idx, img in enumerate(lista[:6]):
+                    if not isinstance(img, dict):
+                        continue
+                    b64_data = img.get("arquivo")
+                    if not b64_data:
+                        continue
+                    if "," in b64_data:
+                        b64_data = b64_data.split(",", 1)[1]
+                    nome_arq = f"{sku}_{idx}.jpg"
+                    with open(f"fotos/{nome_arq}", "wb") as f_img:
+                        f_img.write(base64.b64decode(b64_data))
+                    if repo:
+                        link_direto = f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"
     except Exception as e:
         print("Erro foto:", sku, str(e)[:120], flush=True)
     return externas
