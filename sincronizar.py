@@ -139,7 +139,7 @@ def gerar_links_fotos_reval(reval_token, sku):
                 lista = dados.get("models") or dados.get("data") or []
 
             os.makedirs("fotos", exist_ok=True)
-                repo = os.getenv("GITHUB_REPOSITORY", "")
+            repo = os.getenv("GITHUB_REPOSITORY", "")
                 for idx, img in enumerate(lista[:6]):
                     if not isinstance(img, dict):
                         continue
