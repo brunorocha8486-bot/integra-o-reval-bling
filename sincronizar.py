@@ -95,9 +95,9 @@ def get_reval_products(reval_token):
     if pagina_inicial > 220:
         pagina_inicial = 1
     with open("ultima_pagina.txt", "w") as f:
-        f.write(str(pagina_inicial + 45))
+        f.write(str(pagina_inicial + 90))
 
-    for pagina in range(pagina_inicial, pagina_inicial + 45):
+    for pagina in range(pagina_inicial, pagina_inicial + 90):
 
         try:
             r = requests.get(
