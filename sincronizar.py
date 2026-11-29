@@ -205,9 +205,9 @@ def sincronizar():
         sku = str(item.get("codigo") or "").strip()
         if not sku:
             continue
-
         est_raw = str(item.get("estoque") or "").strip().upper()
-        disponivel = est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONIVEL") or (est_raw.isdigit() and int(est_raw) > 50)
+        texto_item = str(item).upper()
+        disponivel = ("ABAIXO DE" not in texto_item and "ULTIMAS UNIDADES" not in texto_item and "ÚLTIMAS UNIDADES" not in texto_item) and (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL") or (est_raw.isdigit() and int(est_raw) > 50))
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         titulo_site = str(item.get("dadosAdicionais") or item.get("descricaoSite") or item.get("descricaoCompleta") or "").strip()
