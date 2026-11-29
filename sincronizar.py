@@ -203,6 +203,8 @@ def sincronizar():
 
     for item in produtos_reval:
         sku = str(item.get("codigo") or "").strip()
+         if criados == 0:
+            print("DEBUG_REVAL:", item, flush=True)
         if not sku:
             continue
         est_raw = str(item.get("estoque") or "").strip().upper()
