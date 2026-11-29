@@ -206,7 +206,7 @@ def sincronizar():
         if not sku:
             continue
         est_raw = str(item.get("estoque") or "").strip().upper()
-        disponivel = (est_raw in ("S", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL")) or (est_raw.isdigit() and int(est_raw) >= 50)
+        disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_raw.isdigit() and int(est_raw) >= 50)
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         tipo_nome = str(item.get("nome") or "").strip()
