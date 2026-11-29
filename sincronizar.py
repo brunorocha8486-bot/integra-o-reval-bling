@@ -203,23 +203,23 @@ def sincronizar():
 
     for item in produtos_reval:
         sku = str(item.get("codigo") or "").strip()
-        if criados == 0:
-            print("DEBUG_REVAL:", item, flush=True)
         if not sku:
             continue
         est_raw = str(item.get("estoque") or "").strip().upper()
-        texto_item = str(item).upper()
-        disponivel = ("ABAIXO DE" not in texto_item and "ULTIMAS UNIDADES" not in texto_item and "ÚLTIMAS UNIDADES" not in texto_item) and (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL") or (est_raw.isdigit() and int(est_raw) > 50))
+        disponivel = (est_raw in ("S", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL")) or (est_raw.isdigit() and int(est_raw) >= 50)
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
-        titulo_site = str(item.get("dadosAdicionais") or item.get("descricaoSite") or item.get("descricaoCompleta") or "").strip()
-        desc_base = str(item.get("descricao") or item.get("nome") or f"Produto {sku}").strip()
+        tipo_nome = str(item.get("nome") or "").strip()
+        desc_base = str(item.get("descricao") or f"Produto {sku}").strip()
         marca_txt = str(item.get("marca") or "").strip()
-        nome = titulo_site if len(titulo_site) > len(desc_base) else desc_base
+        if tipo_nome and tipo_nome.upper() not in desc_base.upper():
+            nome = f"{tipo_nome} {desc_base}"
+        else:
+            nome = desc_base
         if marca_txt and marca_txt.upper() not in nome.upper():
             nome = f"{nome} {marca_txt}"
         nome = nome[:120]
-        desc_curta = titulo_site or nome
+        desc_curta = str(item.get("infAdicionais") or nome).strip()
         preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda")or item.get("prrecoUnitario") or item.get("valor"))
         if preco_custo <= 0:
             continue
