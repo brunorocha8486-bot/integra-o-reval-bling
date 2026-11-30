@@ -19,7 +19,7 @@ BLING_AUTH_CODE = os.environ.get("BLING_AUTH_CODE", "")
 TOKEN_FILE = "bling_tokens.json"
 SALDO_DISPONIVEL = 5
 MARGEM_VENDA = 1.65
-FILTRO_PALAVRAS = ["MOCHILA", "CADERNO"]
+FILTRO_PALAVRAS = []
 
 
 def parse_preco(valor):
@@ -208,7 +208,7 @@ def sincronizar():
         if not sku:
             continue
         est_raw = str(item.get("estoque") or "").strip().upper()
-        disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_raw.isdigit() and int(est_raw) >= 50)
+        disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_raw.isdigit() and int(est_raw) >= 30)
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         tipo_nome = str(item.get("nome") or "").strip()
