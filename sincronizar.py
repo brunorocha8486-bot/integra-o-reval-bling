@@ -3,6 +3,7 @@ import json
 import base64
 import time
 import requests
+import re
 
 REVAL_BASE = "https://" + "api.reval.net/api"
 BLING_BASE = "https://" + "api.bling.com.br/Api/v3"
@@ -98,14 +99,34 @@ def get_reval_products(reval_token):
     with open("ultima_pagina.txt", "w") as f:
         f.write(str(pagina_inicial + 110))
 
-    for pagina in range(pagina_inicial, pagina_inicial + 110):
+    if FILTRO_PALAVRAS:
+        skus_vistos = set()
+        for termo in FILTRO_PALAVRAS:
+            for pg in range(1, 25):
+                try:
+                    html_busca = requests.get(f"https://reval.net{termo.lower()}&page={pg}", headers={"User-Agent": "Mozilla/5.0"}, timeout=20).text
+                    achados = re.findall(r'/produto/[^"\']+-(\d{5,7})"', html_busca)
+                    novos = [s for s in dict.fromkeys(achados) if s not in skus_vistos]
+                    if not novos:
+                        break
+                    for s in novos:
+                        skus_vistos.add(s)
+                        r_it = requests.get(f"{REVAL_BASE}/produto/{s}", headers=headers, params={"usuario": REVAL_USER}, timeout=15)
+                        if r_it.status_code == 200 and r_it.text.strip():
+                            dado = r_it.json()
+                            if isinstance(dado, dict) and dado.get("codigo"):
+                                produtos.append(dado)
+                        time.sleep(0.15)
+                except Exception:
+                    break
+        return produtos
 
+    for pagina in range(pagina_inicial, pagina_inicial + 110):
         try:
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110, **({"descricao": FILTRO_PALAVRAS[0], "pesquisa": FILTRO_PALAVRAS[0]} if FILTRO_PALAVRAS else {})},
-                timeout=30
+                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110},
             )
             if r.status_code != 200 or not r.text.strip():
                 time.sleep(2)
