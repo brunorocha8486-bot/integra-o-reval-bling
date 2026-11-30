@@ -106,7 +106,7 @@ def get_reval_products(reval_token):
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                params={"usuario": REVAL_USER, "pagina": pagina, "pageSize": 100},
+                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 100},
             )
             if r.status_code != 200 or not r.text.strip():
                 time.sleep(2)
