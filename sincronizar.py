@@ -104,7 +104,7 @@ def get_reval_products(reval_token):
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                 params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110, **({"descricao": " ".join(FILTRO_PALAVRAS), "pesquisa": " ".join(FILTRO_PALAVRAS)} if FILTRO_PALAVRAS else {})},
+                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110, **({"descricao": FILTRO_PALAVRAS[0], "pesquisa": FILTRO_PALAVRAS[0]} if FILTRO_PALAVRAS else {})},
                 timeout=30
             )
             if r.status_code != 200 or not r.text.strip():
