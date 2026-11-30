@@ -93,7 +93,7 @@ def get_reval_products(reval_token):
                 pagina_inicial = int(f.read().strip())
         except Exception:
             pagina_inicial = 1
-    if pagina_inicial > 350:
+    if pagina_inicial > 220:
         pagina_inicial = 1
     with open("ultima_pagina.txt", "w") as f:
         f.write(str(pagina_inicial + 110))
@@ -104,7 +104,7 @@ def get_reval_products(reval_token):
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110},
+                 params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110, **({"descricao": " ".join(FILTRO_PALAVRAS), "pesquisa": " ".join(FILTRO_PALAVRAS)} if FILTRO_PALAVRAS else {})},
                 timeout=30
             )
             if r.status_code != 200 or not r.text.strip():
