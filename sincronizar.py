@@ -93,7 +93,7 @@ def get_reval_products(reval_token):
                 pagina_inicial = int(f.read().strip())
         except Exception:
             pagina_inicial = 1
-    if pagina_inicial > 220:
+    if pagina_inicial > 350:
         pagina_inicial = 1
     with open("ultima_pagina.txt", "w") as f:
         f.write(str(pagina_inicial + 110))
