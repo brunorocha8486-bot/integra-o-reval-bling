@@ -18,6 +18,7 @@ BLING_AUTH_CODE = os.environ.get("BLING_AUTH_CODE", "")
 TOKEN_FILE = "bling_tokens.json"
 SALDO_DISPONIVEL = 5
 MARGEM_VENDA = 1.65
+FILTRO_PALAVRAS = ["MOCHILA", "CADERNO"]
 
 
 def parse_preco(valor):
@@ -219,6 +220,9 @@ def sincronizar():
         if marca_txt and marca_txt.upper() not in nome.upper():
             nome = f"{nome} {marca_txt}"
         nome = nome[:120]
+        if FILTRO_PALAVRAS and not any(p in nome.upper() for p in FILTRO_PALAVRAS):
+            continue
+
         desc_curta = str(item.get("infAdicionais") or nome).strip()
         preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda")or item.get("prrecoUnitario") or item.get("valor"))
         if preco_custo <= 0:
