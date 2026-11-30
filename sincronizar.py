@@ -208,8 +208,8 @@ def sincronizar():
         if not sku:
             continue
         est_raw = str(item.get("estoque") or item.get("saldo") or item.get("estoqueDisponivel") or item.get("quantidadeDisponivel") or "").strip().upper()
-     est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
-     disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_num >= 30)
+        est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
+        disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_num >= 30)
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         tipo_nome = str(item.get("nome") or "").strip()
