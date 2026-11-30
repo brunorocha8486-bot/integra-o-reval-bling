@@ -95,15 +95,15 @@ def get_reval_products(reval_token):
     if pagina_inicial > 220:
         pagina_inicial = 1
     with open("ultima_pagina.txt", "w") as f:
-        f.write(str(pagina_inicial + 90))
+        f.write(str(pagina_inicial + 110))
 
-    for pagina in range(pagina_inicial, pagina_inicial + 90):
+    for pagina in range(pagina_inicial, pagina_inicial + 110):
 
         try:
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 100},
+                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110},
                 timeout=30
             )
             if r.status_code != 200 or not r.text.strip():
