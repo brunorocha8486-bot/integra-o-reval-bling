@@ -106,7 +106,7 @@ def get_reval_products(reval_token):
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 110},
+                params={"usuario": REVAL_USER, "pagina": pagina, "pageSize": 100},
             )
             if r.status_code != 200 or not r.text.strip():
                 time.sleep(2)
@@ -207,8 +207,9 @@ def sincronizar():
         sku = str(item.get("codigo") or "").strip()
         if not sku:
             continue
-        est_raw = str(item.get("estoque") or "").strip().upper()
-        disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_raw.isdigit() and int(est_raw) >= 30)
+       est_raw = str(item.get("estoque") or item.get("saldo") or item.get("estoqueDisponivel") or item.get("quantidadeDisponivel") or "").strip().upper()
+     est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
+     disponivel = (est_raw in ("S", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_num >= 30)
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         tipo_nome = str(item.get("nome") or "").strip()
