@@ -213,6 +213,7 @@ def sincronizar():
         time.sleep(0.35)
 
     for item in produtos_reval:
+        if len(skus_no_bling) >= 0 and produtos_reval.index(item) < 2: print("EXEMPLO REVAL:", item, flush=True)
         sku = str(item.get("codigo") or "").strip()
         if not sku:
             continue
