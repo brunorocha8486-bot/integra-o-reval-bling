@@ -113,7 +113,7 @@ def get_reval_products(reval_token):
             if novos_na_pagina == 0 and pagina > 5:
                 break
             time.sleep(0.2)
-        except Exception:
+            except Exception:
             time.sleep(1)
             continue
     return produtos
