@@ -312,7 +312,7 @@ def sincronizar():
             else:
                 print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:250]}", flush=True)
 
-            if criados >= 30:
+            if criados >= 150:
                 break
 
 
