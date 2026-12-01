@@ -96,6 +96,7 @@ def get_reval_products(reval_token):
         resp = r.json()
         return resp.get("models") if isinstance(resp, dict) else resp
     return []
+def gerar_links_fotos_reval(reval_token, sku):
 
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
