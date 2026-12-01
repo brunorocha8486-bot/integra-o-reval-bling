@@ -87,7 +87,7 @@ def get_reval_token():
 def get_reval_products(reval_token):
     headers = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     produtos = []
-   skus_lidos = set()
+    skus_lidos = set()
     for pagina in range(1, 225):
         try:
             r = requests.get(
