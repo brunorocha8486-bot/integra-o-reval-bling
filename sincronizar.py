@@ -87,40 +87,37 @@ def get_reval_token():
 def get_reval_products(reval_token):
     headers = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     produtos = []
-    pagina_inicial = 1
-    if os.path.exists("ultima_pagina.txt"):
-        try:
-            with open("ultima_pagina.txt", "r") as f:
-                pagina_inicial = int(f.read().strip())
-        except Exception:
-            pagina_inicial = 1
-    if pagina_inicial > 220:
-        pagina_inicial = 1
-    with open("ultima_pagina.txt", "w") as f:
-        f.write(str(pagina_inicial + 110))
-
-   
-
-    for pagina in range(pagina_inicial, pagina_inicial + 110):
+   skus_lidos = set()
+    for pagina in range(1, 225):
         try:
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
-                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageSize": 100},
+                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageNumber": pagina, "pageSize": 100},
+                timeout=30
             )
             if r.status_code != 200 or not r.text.strip():
-                time.sleep(2)
+                time.sleep(1)
                 continue
             resp = r.json()
             lista = resp.get("models") if isinstance(resp, dict) else resp
             if not lista:
+                continue
+            novos_na_pagina = 0
+            for item in lista:
+                cod = str(item.get("codigo") or "")
+                if cod and cod not in skus_lidos:
+                    skus_lidos.add(cod)
+                    produtos.append(item)
+                    novos_na_pagina += 1
+            if novos_na_pagina == 0 and pagina > 5:
                 break
-            produtos.extend(lista)
-            time.sleep(0.3)
+            time.sleep(0.2)
         except Exception:
-         time.sleep(2)
-         continue
+            time.sleep(1)
+            continue
     return produtos
+
 def gerar_links_fotos_reval(reval_token, sku):
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
@@ -203,6 +200,19 @@ def sincronizar():
     atualizados = 0
     criados = 0
 
+    skus_no_bling = set()
+    for pg_b in range(1, 50):
+        rb = requests.get(f"{BLING_BASE}/produtos", headers=bling_headers, params={"pagina": pg_b, "limite": 100})
+        if rb.status_code != 200:
+            break
+        itens_b = rb.json().get("data") or []
+        if not itens_b:
+            break
+        for ib in itens_b:
+            if ib.get("codigo"):
+                skus_no_bling.add(str(ib["codigo"]).strip())
+        time.sleep(0.35)
+
     for item in produtos_reval:
         sku = str(item.get("codigo") or "").strip()
         if not sku:
@@ -241,6 +251,8 @@ def sincronizar():
         if preco_venda >= 200.0:
             preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
         preco_venda = round(preco_venda, 2)
+        inf not disponivel and sku not in skus_no_bling:
+             continue
 
 
         r_busca = requests.get(
