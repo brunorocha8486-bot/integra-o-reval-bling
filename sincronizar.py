@@ -89,7 +89,7 @@ def get_reval_products(reval_token):
     produtos = []
     skus_lidos = set()
     for pagina in range(1, 225):
-            try:
+        try:
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
@@ -113,11 +113,10 @@ def get_reval_products(reval_token):
             if novos_na_pagina == 0 and pagina > 5:
                 break
             time.sleep(0.2)
-            except Exception:
+        except Exception:
             time.sleep(1)
             continue
     return produtos
-
 def gerar_links_fotos_reval(reval_token, sku):
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
