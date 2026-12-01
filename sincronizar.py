@@ -85,39 +85,18 @@ def get_reval_token():
 
 
 def get_reval_products(reval_token):
-    headers = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
-    produtos = []
-    skus_lidos = set()
-    for pagina in range(1, 225):
-        try:
-            r = requests.get(
-                f"{REVAL_BASE}/produto/get-page-tabela",
-                headers=headers,
-                params={"usuario": REVAL_USER, "pageIndex": pagina, "pageNumber": pagina, "pageSize": 100},
-                timeout=30
-            )
-            if r.status_code != 200 or not r.text.strip():
-                time.sleep(1)
-                continue
-            resp = r.json()
-            lista = resp.get("models") if isinstance(resp, dict) else resp
-            if not lista:
-                continue
-            novos_na_pagina = 0
-            for item in lista:
-                cod = str(item.get("codigo") or "")
-                if cod and cod not in skus_lidos:
-                    skus_lidos.add(cod)
-                    produtos.append(item)
-                    novos_na_pagina += 1
-            if novos_na_pagina == 0 and pagina > 5:
-                break
-            time.sleep(0.2)
-        except Exception:
-            time.sleep(1)
-            continue
-    return produtos
-def gerar_links_fotos_reval(reval_token, sku):
+    headers = {"Authorization": f"Bearer {reval_token}"}
+    r = requests.get(
+        f"{REVAL_BASE}/produto/get-all-tabela",
+        headers=headers,
+        params={"usuario": REVAL_USER},
+        timeout=60
+    )
+    if r.status_code == 200 and r.text.strip():
+        resp = r.json()
+        return resp.get("models") if isinstance(resp, dict) else resp
+    return []
+
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
     try:
