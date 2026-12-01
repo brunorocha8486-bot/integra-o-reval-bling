@@ -250,7 +250,7 @@ def sincronizar():
         if preco_venda >= 200.0:
             preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
         preco_venda = round(preco_venda, 2)
-        inf not disponivel and sku not in skus_no_bling:
+        if not disponivel and sku not in skus_no_bling:
              continue
 
 
