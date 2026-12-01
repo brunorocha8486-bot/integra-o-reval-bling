@@ -89,7 +89,7 @@ def get_reval_products(reval_token):
     produtos = []
     skus_lidos = set()
     for pagina in range(1, 225):
-        try:
+            try:
             r = requests.get(
                 f"{REVAL_BASE}/produto/get-page-tabela",
                 headers=headers,
