@@ -312,7 +312,7 @@ def sincronizar():
                 print(f"Aviso Estoque {sku}: {r_est.status_code} {r_est.text[:200]}", flush=True)
             time.sleep(0.4)
 
-            else:
+else:
                 print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:250]}", flush=True)
 
             if criados >= 150:
