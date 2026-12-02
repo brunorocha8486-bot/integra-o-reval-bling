@@ -303,7 +303,7 @@ def sincronizar():
                 if prod_id and externas:
                  requests.put(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_novo)
                  time.sleep(0.35)
-                    nome_up = nome_final.upper()
+                nome_up = nome_final.upper()
                     eh_brinquedo = any(k in nome_up for k in ["JOGO", "BRINQUEDO", "BONECA", "CARRINHO", "MASSA DE MODELAR", "MASSA PARA MODELAR", "MASSINHA", "QUEBRA-CABECA", "QUEBRA CABECA", "DOMINO", "BARALHO", "PUZZLE"])
                     tem_radio = any(k in nome_up for k in ["BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA"])
                     if prod_id and eh_brinquedo and not tem_radio:
