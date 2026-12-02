@@ -246,6 +246,11 @@ def sincronizar():
         if lista_bling:
             prod_existente = next(iter(lista_bling))
             prod_id = prod_existente.get("id")
+            qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
+            nome_final = f"{nome} - C/ {qtd_emb} UN" if qtd_emb > 1 and f"{qtd_emb}" not in nome else nome
+            if prod_id and qtd_emb > 1 and f"{qtd_emb}" not in str(prod_existente.get("nome", "")):
+                requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"nome": nome_final, "condicao": 1})
+                time.sleep(0.35)
             if prod_id and deposito_id:
                 payload_est = {
                     "produto": {"id": prod_id},
@@ -256,17 +261,19 @@ def sincronizar():
                 }
                 requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
                 time.sleep(0.35)
-                atualizados += 1
+            atualizados += 1
         else:
             if not disponivel:
                 continue
-
+            qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
+            nome_final = f"{nome} - C/ {qtd_emb} UN" if qtd_emb > 1 and f"{qtd_emb}" not in nome else nome
             externas = gerar_links_fotos_reval(reval_token, sku)
             payload_novo = {
-                "nome": nome,
+                "nome": nome_final,
                 "codigo": sku,
                 "preco": preco_venda,
                 "tipo": "P",
+                "condicao": 1,
                 "situacao": "A",
                 "formato": "S",
                 "unidade": "UN",
