@@ -317,18 +317,18 @@ def sincronizar():
                     time.sleep(0.35)
 
             print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
-                    if prod_id and deposito_id:
-                        payload_est = {
-                            "produto": {"id": prod_id},
-                            "deposito": {"id": deposito_id},
-                            "operacao": "B",
-                            "quantidade": estoque_seguro,
-                            "observacoes": "Estoque inicial Reval"
-                        }
-                        r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
-                        if r_est.status_code not in (200, 201):
-                            print(f"Aviso Estoque {sku}: {r_est.status_code} {r_est.text[:200]}", flush=True)
-                        time.sleep(0.4)
+            if prod_id and deposito_id:
+                payload_est = {
+                    "produto": {"id": prod_id},
+                    "deposito": {"id": deposito_id},
+                    "operacao": "B",
+                    "quantidade": estoque_seguro,
+                    "observacoes": "Estoque inicial Reval"
+                }
+                r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
+                if r_est.status_code not in (200, 201):
+                    print(f"Aviso Estoque {sku}: {r_est.status_code} {r_est.text[:200]}", flush=True)
+                time.sleep(0.4)
 
                     if criados >= 150:
                         break
