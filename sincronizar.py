@@ -303,6 +303,19 @@ def sincronizar():
                 if prod_id and externas:
                  requests.put(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_novo)
                  time.sleep(0.35)
+                    nome_up = nome_final.upper()
+                    eh_brinquedo = any(k in nome_up for k in ["JOGO", "BRINQUEDO", "BONECA", "CARRINHO", "MASSA DE MODELAR", "MASSA PARA MODELAR", "MASSINHA", "QUEBRA-CABECA", "QUEBRA CABECA", "DOMINO", "BARALHO", "PUZZLE"])
+                    tem_radio = any(k in nome_up for k in ["BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA"])
+                    if prod_id and eh_brinquedo and not tem_radio:
+                        requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"categoria": {"id": 14913921}})
+                        requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"camposCustomizados": [
+                            {"idCampoCustomizado": 14745414, "valor": 370432159},
+                            {"idCampoCustomizado": 14745417, "valor": "Não se aplica"},
+                            {"idCampoCustomizado": 14800000, "valor": "Não se aplica"},
+                            {"idCampoCustomizado": 14800004, "valor": "Não se aplica"}
+                        ]})
+                        time.sleep(0.35)
+
                 print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
                 
 
