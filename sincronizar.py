@@ -330,7 +330,7 @@ def sincronizar():
                     print(f"Aviso Estoque {sku}: {r_est.status_code} {r_est.text[:200]}", flush=True)
                 time.sleep(0.4)
 
-                    if criados >= 150:
+             if criados >= 150:
                         break
 
 if __name__ == "__main__":
