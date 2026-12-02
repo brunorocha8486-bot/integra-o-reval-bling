@@ -316,7 +316,7 @@ def sincronizar():
                     ]})
                     time.sleep(0.35)
 
-                print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
+            print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
                 
 
                 if prod_id and deposito_id:
