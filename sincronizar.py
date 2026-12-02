@@ -319,7 +319,7 @@ def sincronizar():
             print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
                 
 
-                if prod_id and deposito_id:
+            if prod_id and deposito_id:
                     payload_est = {
                         "produto": {"id": prod_id},
                         "deposito": {"id": deposito_id},
