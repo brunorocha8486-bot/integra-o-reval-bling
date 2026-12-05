@@ -265,75 +265,75 @@ def sincronizar():
      
 
     
-        if not disponivel:
-            continue
-        qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
-        nome_final = f"{nome} - C/ {qtd_emb} UN" if qtd_emb > 1 and f"{qtd_emb}" not in nome else nome
-        externas = gerar_links_fotos_reval(reval_token, sku)
-        payload_novo = {
-            "nome": nome_final,
-            "codigo": sku,
-            "preco": preco_venda,
-            "tipo": "P",
-            "condicao": 1,
-            "situacao": "A",
-            "formato": "S",
-            "unidade": "UN",
-            "descricaoCurta": desc_curta,
-            "gtin": str(item.get("codigoBarras") or "").strip(),
-            "marca": str(item.get("marca") or "").strip(),
-            "pesoLiquido": parse_preco(item.get("peso")),
-            "pesoBruto": parse_preco(item.get("peso")),
-            "dimensoes": {
-                "largura": parse_preco(item.get("largura")),
-                "altura": parse_preco(item.get("altura")),
-                "profundidade": parse_preco(item.get("comprimento")),
-                "unidadeMedida": 1
-            }
+    if not disponivel:
+        continue
+    qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
+    nome_final = f"{nome} - C/ {qtd_emb} UN" if qtd_emb > 1 and f"{qtd_emb}" not in nome else nome
+    externas = gerar_links_fotos_reval(reval_token, sku)
+    payload_novo = {
+        "nome": nome_final,
+        "codigo": sku,
+        "preco": preco_venda,
+        "tipo": "P",
+        "condicao": 1,
+        "situacao": "A",
+        "formato": "S",
+        "unidade": "UN",
+        "descricaoCurta": desc_curta,
+        "gtin": str(item.get("codigoBarras") or "").strip(),
+        "marca": str(item.get("marca") or "").strip(),
+        "pesoLiquido": parse_preco(item.get("peso")),
+        "pesoBruto": parse_preco(item.get("peso")),
+        "dimensoes": {
+            "largura": parse_preco(item.get("largura")),
+            "altura": parse_preco(item.get("altura")),
+            "profundidade": parse_preco(item.get("comprimento")),
+            "unidadeMedida": 1
         }
-        if externas:
-            payload_novo["midia"] = {"imagens": {"imagensURL": externas}}
-            print(f"Links fotos {sku}: {externas}", flush=True)
+    }
+    if externas:
+        payload_novo["midia"] = {"imagens": {"imagensURL": externas}}
+        print(f"Links fotos {sku}: {externas}", flush=True)
 
 
-        r_cria = requests.post(f"{BLING_BASE}/produtos", headers=bling_headers, json=payload_novo)
+    r_cria = requests.post(f"{BLING_BASE}/produtos", headers=bling_headers, json=payload_novo)
+    time.sleep(0.4)
+    if r_cria.status_code in (200, 201):
+        prod_id = r_cria.json().get("data", {}).get("id")
+
+        criados += 1
+        if prod_id and externas:
+         requests.put(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_novo)
+         time.sleep(0.35)
+        nome_up = nome_final.upper()
+    eh_brinquedo = any(k in nome_up for k in ["JOGO", "BRINQUEDO", "BONECO", "PELUCIA", "MINIATURA", "ACTION FIGURE", "BICICLETA", "TRICICLO", "VELOTROL", "SKATE", "BOLA", "PETECA", "PIPA", "RAQUETE", "PATINETE", "BLOCOS", "LEGO", "SLIME", "AMOEBAS", "AMOEBA", "PISTA", "COZINHA INFANTIL", "FERREMENTAS INFANTIL", "CUBO MAGICO", "XADREZ", "DAMA", "KIT MEDICO", "IOIO", "BONECA", "CARRINHO", "MASSA DE MODELAR", "MASSA PARA MODELAR", "MASSINHA", "QUEBRA-CABECA", "QUEBRA CABECA", "DOMINO", "BARALHO", "PUZZLE"])
+    tem_radio = any(k in nome_up for k in ["BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA"])
+    if prod_id and eh_brinquedo and not tem_radio:
+            requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"categoria": {"id": 14913921}})
+            requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"camposCustomizados": [
+                {"idCampoCustomizado": 14745414, "valor": 370432159},
+                {"idCampoCustomizado": 14745417, "valor": "Não se aplica"},
+                {"idCampoCustomizado": 14800000, "valor": "Não se aplica"},
+                {"idCampoCustomizado": 14800004, "valor": "Não se aplica"}
+            ]})
+            time.sleep(0.35)
+
+    print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
+    if prod_id and deposito_id:
+        payload_est = {
+            "produto": {"id": prod_id},
+            "deposito": {"id": deposito_id},
+            "operacao": "B",
+            "quantidade": estoque_seguro,
+            "observacoes": "Estoque inicial Reval"
+        }
+        r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
+        if r_est.status_code not in (200, 201):
+            print(f"Aviso Estoque {sku}: {r_est.status_code} {r_est.text[:200]}", flush=True)
         time.sleep(0.4)
-        if r_cria.status_code in (200, 201):
-            prod_id = r_cria.json().get("data", {}).get("id")
 
-            criados += 1
-            if prod_id and externas:
-             requests.put(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_novo)
-             time.sleep(0.35)
-            nome_up = nome_final.upper()
-        eh_brinquedo = any(k in nome_up for k in ["JOGO", "BRINQUEDO", "BONECO", "PELUCIA", "MINIATURA", "ACTION FIGURE", "BICICLETA", "TRICICLO", "VELOTROL", "SKATE", "BOLA", "PETECA", "PIPA", "RAQUETE", "PATINETE", "BLOCOS", "LEGO", "SLIME", "AMOEBAS", "AMOEBA", "PISTA", "COZINHA INFANTIL", "FERREMENTAS INFANTIL", "CUBO MAGICO", "XADREZ", "DAMA", "KIT MEDICO", "IOIO", "BONECA", "CARRINHO", "MASSA DE MODELAR", "MASSA PARA MODELAR", "MASSINHA", "QUEBRA-CABECA", "QUEBRA CABECA", "DOMINO", "BARALHO", "PUZZLE"])
-        tem_radio = any(k in nome_up for k in ["BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA"])
-        if prod_id and eh_brinquedo and not tem_radio:
-                requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"categoria": {"id": 14913921}})
-                requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"camposCustomizados": [
-                    {"idCampoCustomizado": 14745414, "valor": 370432159},
-                    {"idCampoCustomizado": 14745417, "valor": "Não se aplica"},
-                    {"idCampoCustomizado": 14800000, "valor": "Não se aplica"},
-                    {"idCampoCustomizado": 14800004, "valor": "Não se aplica"}
-                ]})
-                time.sleep(0.35)
-
-        print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
-        if prod_id and deposito_id:
-            payload_est = {
-                "produto": {"id": prod_id},
-                "deposito": {"id": deposito_id},
-                "operacao": "B",
-                "quantidade": estoque_seguro,
-                "observacoes": "Estoque inicial Reval"
-            }
-            r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
-            if r_est.status_code not in (200, 201):
-                print(f"Aviso Estoque {sku}: {r_est.status_code} {r_est.text[:200]}", flush=True)
-            time.sleep(0.4)
-
-        if criados >= 125:
-        break
+    if criados >= 125:
+    break
 
 with open("estoque_cache.json", "w") as f:
     json.dump(cache_estoque, f)
