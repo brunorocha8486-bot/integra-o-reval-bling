@@ -270,6 +270,7 @@ def sincronizar():
             "codigo": sku,
             "preco": preco_venda,
             "tipo": "P",
+            "condiçao":1,
             "situacao": "A",
             "formato": "S",
             "unidade": "UN",
@@ -300,6 +301,35 @@ def sincronizar():
              requests.put(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_novo)
              time.sleep(0.35)
             print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
+            nome_up = nome.upper()
+            eh_brinquedo = any(
+                k in nome_up
+                for k in [
+                    "JOGO", "BRINQUEDO", "BONECO", "BONECA", "CARRINHO", "CARRO", "PELUCIA",
+                    "MINIATURA", "ACTION FIGURE", "BICICLETA", "TRICICLO", "VELOTROL", "SKATE",
+                    "BOLA", "PETECA", "BLOCO", "EDUCATIVO", "MASSA", "SLIME", "QUEBRA-CABECA",
+                ]
+            )
+            tem_radio = any(
+                k in nome_up
+                for k in ["BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA"]
+            )
+            if prod_id and eh_brinquedo and not tem_radio:
+                requests.patch(
+                    f"{BLING_BASE}/produtos/{prod_id}",
+                    headers=bling_headers,
+                    json={
+                        "categoria": {"id": 14913921},
+                        "camposCustomizados": [
+                            {"idCampoCustomizado": 14745414, "valor": "370432159"},
+                            {"idCampoCustomizado": 14745417, "valor": "Não se aplica"},
+                            {"idCampoCustomizado": 14800000, "valor": "Não se aplica"},
+                            {"idCampoCustomizado": 14800004, "valor": "Não se aplica"},
+                        ],
+                    },
+                )
+                time.sleep(0.35)
+
             
 
             if prod_id and deposito_id:
