@@ -333,7 +333,7 @@ def sincronizar():
         time.sleep(0.4)
 
     if criados >= 125:
-    break
+        break
 
 with open("estoque_cache.json", "w") as f:
     json.dump(cache_estoque, f)
