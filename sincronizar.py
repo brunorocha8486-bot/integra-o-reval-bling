@@ -205,7 +205,7 @@ def sincronizar():
 
         est_raw = str(item.get("estoque") or item.get("saldo") or item.get("estoqueDisponivel") or item.get("quantidadeDisponivel") or "").strip().upper()
         est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
-        disponivel = (est_num > 30) if est_num >= 0 else (est_raw in ("S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL"))
+        disponivel = (est_num > 15) if est_num >= 0 else (est_raw in ("S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL"))
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         if sku in skus_no_bling:
