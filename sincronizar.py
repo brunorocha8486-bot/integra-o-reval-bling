@@ -261,18 +261,10 @@ def sincronizar():
         if preco_venda >= 200.0:
             preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
         preco_venda = round(preco_venda, 2)
-        if not disponivel and sku not in skus_no_bling:
-             continue
+      
+         
 
-
-        with open("estoque_cache.json", "w") as f:
-            json.dump(cache_estoque, f)
-    repo = os.getenv("GITHUB_REPOSITORY", "")
-    tok = os.getenv("GITHUB_TOKEN", "")
-    if repo and tok:
-        url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
-        os.system('git config user.name "bot" && git config user.email "bot@github.com"')
-        os.system(f'git add fotos estoque_cache.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
+        
             if not disponivel:
                 continue
             qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
