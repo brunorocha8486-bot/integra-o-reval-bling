@@ -132,7 +132,7 @@ def gerar_links_fotos_reval(reval_token, sku):
                     if repo:
                         link_direto = f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"
                         externas.append({"link": link_direto})
-    except Exception as e:
+        except Exception as e:
         print("Erro foto:", sku, str(e)[:120], flush=True)
    except Exception as e:
         print(f"Erro foto {sku}: {str(e)[:120]}", flush=True)
