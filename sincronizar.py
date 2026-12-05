@@ -259,8 +259,7 @@ def sincronizar():
             preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
         preco_venda = round(preco_venda, 2)
        
-                continue
-
+  
         externas = gerar_links_fotos_reval(reval_token, sku)
         payload_novo = {
             "nome": nome,
