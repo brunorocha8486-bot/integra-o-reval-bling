@@ -242,6 +242,9 @@ def sincronizar():
             nome = desc_base
         if marca_txt and marca_txt.upper() not in nome.upper():
             nome = f"{nome} {marca_txt}"
+        qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
+        if qtd_emb > 1 and f"{qtd_emb}" not in nome:
+            nome = f"{nome} - C/ {qtd_emb} UN"    
         nome = nome[:120]
         if FILTRO_PALAVRAS and not any(p in nome.upper() for p in FILTRO_PALAVRAS):
             continue
