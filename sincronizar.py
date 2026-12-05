@@ -266,7 +266,7 @@ def sincronizar():
 
 
         with open("estoque_cache.json", "w") as f:
-        json.dump(cache_estoque, f)
+            json.dump(cache_estoque, f)
     repo = os.getenv("GITHUB_REPOSITORY", "")
     tok = os.getenv("GITHUB_TOKEN", "")
     if repo and tok:
