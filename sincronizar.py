@@ -317,7 +317,7 @@ def sincronizar():
 
         if criados >= 150:
             break
-    print(f"RESUMO: Ja no Bling={len(skus_no_bling)} | Pulados por estoque={stats['sem_estoque']} |  Exemplo={stats['exemplo_pulado']}, flush=True
+    print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
     with open("estoque_cache.json", "w") as f:
         json.dump(cache_estoque, f)
     repo = os.getenv("GITHUB_REPOSITORY", "")
