@@ -345,5 +345,5 @@ if repo and tok:
     os.system(f'git add fotos estoque_cache.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
 
 if __name__ == "__main__":
-sincronizar()
+    sincronizar()
 
