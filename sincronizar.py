@@ -134,13 +134,10 @@ def gerar_links_fotos_reval(reval_token, sku):
                         externas.append({"link": link_direto})
     except Exception as e:
         print("Erro foto:", sku, str(e)[:120], flush=True)
-    if externas:
-        tok = os.getenv("GITHUB_TOKEN", "")
-        url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
-        os.system('git config user.name "bot" && git config user.email "bot@github.com"')
-        os.system(f'git add fotos && git commit -m "fotos" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
-        time.sleep(5)
+   except Exception as e:
+        print(f"Erro foto {sku}: {str(e)[:120]}", flush=True)
     return externas
+
 
 
 
@@ -179,8 +176,17 @@ def sincronizar():
     atualizados = 0
     criados = 0
 
-    skus_no_bling = set()
-    for pg_b in range(1, 50):
+    cache_estoque = {}
+    if os.path.exists("estoque_cache.json"):
+        try:
+            with open("estoque_cache.json", "r") as f:
+                cache_estoque = json.load(f)
+        except Exception:
+            cache_estoque = {}
+
+    skus_no_bling = {}
+    pg_b = 1
+    while True:
         rb = requests.get(f"{BLING_BASE}/produtos", headers=bling_headers, params={"pagina": pg_b, "limite": 100})
         if rb.status_code != 200:
             break
@@ -188,19 +194,43 @@ def sincronizar():
         if not itens_b:
             break
         for ib in itens_b:
-            if ib.get("codigo"):
-                skus_no_bling.add(str(ib["codigo"]).strip())
+            if ib.get("codigo") and ib.get("id"):
+                skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
+        pg_b += 1
         time.sleep(0.35)
 
     for item in produtos_reval:
-        
         sku = str(item.get("codigo") or "").strip()
         if not sku:
             continue
+
         est_raw = str(item.get("estoque") or item.get("saldo") or item.get("estoqueDisponivel") or item.get("quantidadeDisponivel") or "").strip().upper()
         est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
-        disponivel = (est_raw in ("S", "R", "SIM", "TRUE", "1", "DISPONIVEL", "DISPONÍVEL")) or (est_num >= 30)
+        disponivel = (est_num > 30) if est_num >= 0 else (est_raw in ("S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL"))
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
+
+        if sku in skus_no_bling:
+            if cache_estoque.get(sku) == estoque_seguro:
+                continue
+            prod_id = skus_no_bling[sku]
+            if prod_id and deposito_id:
+                payload_est = {
+                    "produto": {"id": prod_id},
+                    "deposito": {"id": deposito_id},
+                    "operacao": "B",
+                    "quantidade": estoque_seguro,
+                    "observacoes": f"Reval status: {est_raw}"
+                }
+                r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
+                time.sleep(0.35)
+                if r_est.status_code in (200, 201):
+                    cache_estoque[sku] = estoque_seguro
+                    atualizados += 1
+            continue
+
+        if not disponivel:
+            continue
+
 
         tipo_nome = str(item.get("nome") or "").strip()
         desc_base = str(item.get("descricao") or f"Produto {sku}").strip()
@@ -235,34 +265,14 @@ def sincronizar():
              continue
 
 
-        r_busca = requests.get(
-            f"{BLING_BASE}/produtos",
-            headers=bling_headers,
-            params={"codigo": sku}
-        )
-        time.sleep(0.35)
-
-        lista_bling = r_busca.json().get("data") if r_busca.status_code == 200 else []
-        if lista_bling:
-            prod_existente = next(iter(lista_bling))
-            prod_id = prod_existente.get("id")
-            qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
-            nome_final = f"{nome} - C/ {qtd_emb} UN" if qtd_emb > 1 and f"{qtd_emb}" not in nome else nome
-            if prod_id and qtd_emb > 1 and f"{qtd_emb}" not in str(prod_existente.get("nome", "")):
-                requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json={"nome": nome_final, "condicao": 1})
-                time.sleep(0.35)
-            if prod_id and deposito_id:
-                payload_est = {
-                    "produto": {"id": prod_id},
-                    "deposito": {"id": deposito_id},
-                    "operacao": "B",
-                    "quantidade": estoque_seguro,
-                    "observacoes": f"Reval status: {est_raw}"
-                }
-                requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
-                time.sleep(0.35)
-            atualizados += 1
-        else:
+        with open("estoque_cache.json", "w") as f:
+        json.dump(cache_estoque, f)
+    repo = os.getenv("GITHUB_REPOSITORY", "")
+    tok = os.getenv("GITHUB_TOKEN", "")
+    if repo and tok:
+        url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
+        os.system('git config user.name "bot" && git config user.email "bot@github.com"')
+        os.system(f'git add fotos estoque_cache.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
             if not disponivel:
                 continue
             qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
@@ -331,7 +341,17 @@ def sincronizar():
                 time.sleep(0.4)
 
             if criados >= 125:
-                        break
+            break
+
+    with open("estoque_cache.json", "w") as f:
+        json.dump(cache_estoque, f)
+    repo = os.getenv("GITHUB_REPOSITORY", "")
+    tok = os.getenv("GITHUB_TOKEN", "")
+    if repo and tok:
+        url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
+        os.system('git config user.name "bot" && git config user.email "bot@github.com"')
+        os.system(f'git add fotos estoque_cache.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
 
 if __name__ == "__main__":
     sincronizar()
+
