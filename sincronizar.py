@@ -265,8 +265,8 @@ def sincronizar():
      
 
     
-    if not disponivel:
-        continue
+        if not disponivel:
+            continue
     qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
     nome_final = f"{nome} - C/ {qtd_emb} UN" if qtd_emb > 1 and f"{qtd_emb}" not in nome else nome
     externas = gerar_links_fotos_reval(reval_token, sku)
