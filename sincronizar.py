@@ -196,6 +196,7 @@ def sincronizar():
                 skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
         pg_b += 1
         time.sleep(0.35)
+    stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
 
     for item in produtos_reval:
         sku = str(item.get("codigo") or "").strip()
@@ -227,6 +228,9 @@ def sincronizar():
             continue
 
         if not disponivel:
+            stats["sem_estoque"] += 1
+            if not stats["exemplo_pulado"]:
+                stats["exmplo_pulado"] = str(item)[:300]
             continue
 
         tipo_nome = str(item.get("nome") or "").strip()
@@ -313,6 +317,7 @@ def sincronizar():
 
         if criados >= 150:
             break
+    print(f"RESUMO: Ja no Bling={len(skus_no_bling)} | Pulados por estoque={stats['sem_estoque']} |  Exemplo={stats['exemplo_pulado']}, flush=True
     with open("estoque_cache.json", "w") as f:
         json.dump(cache_estoque, f)
     repo = os.getenv("GITHUB_REPOSITORY", "")
