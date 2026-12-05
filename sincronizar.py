@@ -318,9 +318,9 @@ with open("estoque_cache.json", "w") as f:
 repo = os.getenv("GITHUB_REPOSITORY", "")
 tok = os.getenv("GITHUB_TOKEN", "")
 if repo and tok:
-url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
-os.system('git config user.name "bot" && git config user.email "bot@github.com"')
-os.system(f'git add fotos estoque_cache.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
+    url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
+    os.system('git config user.name "bot" && git config user.email "bot@github.com"')
+    os.system(f'git add fotos estoque_cache.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
 
 
 if __name__ == "__main__":
