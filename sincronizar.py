@@ -273,7 +273,7 @@ def sincronizar():
             "codigo": sku,
             "preco": preco_venda,
             "tipo": "P",
-            "condiçao":Novo,
+            "condicao":"Novo",
             "situacao": "A",
             "formato": "S",
             "unidade": "UN",
