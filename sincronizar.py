@@ -308,7 +308,7 @@ def sincronizar():
             eh_brinquedo = any(
                 k in nome_up
                 for k in [
-                    "JOGO", "BRINQUEDO", "BONECO", "BONECA", "CARRINHO", "CARRO", "PELUCIA",
+                    "JOGO", "BRINQUEDO", "BONECO", "BONECA", "COPO", "GARRAFA", "TAÇA", "OCULOS", "CARRINHO", "CARRO", "PELUCIA",
                     "MINIATURA", "ACTION FIGURE", "BICICLETA", "TRICICLO", "VELOTROL", "SKATE",
                     "BOLA", "PETECA", "BLOCO", "EDUCATIVO", "MASSA", "SLIME", "QUEBRA-CABECA",
                 ]
