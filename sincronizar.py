@@ -310,7 +310,7 @@ def sincronizar():
                 for k in [
                     "JOGO", "BRINQUEDO", "BONECO", "BONECA", "COPO", "GARRAFA", "TAÇA", "OCULOS", "CARRINHO", "CARRO", "PELUCIA",
                     "MINIATURA", "ACTION FIGURE", "BICICLETA", "TRICICLO", "VELOTROL", "SKATE",
-                    "BOLA", "PETECA", "PISTA", "BASQUETE", "TABELA", "BLOCO", "EDUCATIVO", "MASSA", "SLIME", "QUEBRA-CABECA",
+                    "BOLA", "PETECA", "PISTA", "BASQUETE", "PANELA", "TINTA", "TABELA", "BLOCO", "EDUCATIVO", "MASSA", "SLIME", "QUEBRA-CABECA",
                 ]
             )
             tem_radio = any(
