@@ -74,7 +74,7 @@ def get_bling_token():
 def get_reval_token():
     r = requests.get(
         f"{REVAL_BASE}/get-token",
-        params={"username": REVAL_USER, "password": REVAL_PASS}
+        params={"username": REVAL_USER, "password": REVAL_PASS}, verify=False
     )
     if r.status_code != 200:
         raise Exception(f"Erro ao autenticar na Reval: {r.text}")
@@ -90,7 +90,7 @@ def get_reval_products(reval_token):
         f"{REVAL_BASE}/produto/get-all-tabela",
         headers=headers,
         params={"usuario": REVAL_USER},
-        timeout=60
+        timeout=60, verify=False
     )
     if r.status_code == 200 and r.text.strip():
         resp = r.json()
@@ -105,7 +105,7 @@ def gerar_links_fotos_reval(reval_token, sku):
             f"{REVAL_BASE}/imagem/get-all-imagem",
             headers=headers_rev,
             params={"produto": sku},
-            timeout=15
+            timeout=15, verify=False
         )
         if r.status_code == 200 and r.text.strip():
             dados = r.json()
