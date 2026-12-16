@@ -183,6 +183,7 @@ def sincronizar():
             cache_estoque = {}
 
     skus_no_bling = {}
+    saldos_bling = {}
     pg_b = 1
     while True:
         rb = requests.get(f"{BLING_BASE}/produtos", headers=bling_headers, params={"pagina": pg_b, "limite": 100})
@@ -194,6 +195,7 @@ def sincronizar():
         for ib in itens_b:
             if ib.get("codigo") and ib.get("id"):
                 skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
+                sados_bling[str(ib["codigo"]).strip()] = float(ib.ge("estoque", {}).get("saldoVirtualTotal", 5))
         pg_b += 1
         time.sleep(0.35)
     stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
@@ -209,10 +211,10 @@ def sincronizar():
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         if sku in skus_no_bling:
-            if cache_estoque.get(sku) == estoque_seguro:
-                continue
-            prod_id = skus_no_bling[sku]
-            if prod_id and deposito_id:
+            precisa_repor = (estoque_seguro == SALDO_DISPONIVEL and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL)
+            if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
+               prod_id = skus_no_bling[sku]
+               if prod_id and deposito_id:
                 payload_est = {
                     "produto": {"id": prod_id},
                     "deposito": {"id": deposito_id},
