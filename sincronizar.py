@@ -198,7 +198,7 @@ def sincronizar():
                 
         pg_b += 1
         time.sleep(0.35)
-     id_para_sku = {v: k for k, v in skus_no_bling.items()}
+    id_para_sku = {v: k for k, v in skus_no_bling.items()}
     todos_ids = list(id_para_sku.keys())
     for idx in range(0, len(todos_ids), 50):
         lote_ids = todos_ids[idx:idx + 50]
