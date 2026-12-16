@@ -195,7 +195,7 @@ def sincronizar():
         for ib in itens_b:
             if ib.get("codigo") and ib.get("id"):
                 skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
-                sados_bling[str(ib["codigo"]).strip()] = float(ib.get("estoque", {}).get("saldoVirtualTotal", 5))
+                saldos_bling[str(ib["codigo"]).strip()] = float(ib.get("estoque", {}).get("saldoVirtualTotal", 5))
         pg_b += 1
         time.sleep(0.35)
     stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
