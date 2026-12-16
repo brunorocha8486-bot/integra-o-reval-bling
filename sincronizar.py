@@ -195,9 +195,22 @@ def sincronizar():
         for ib in itens_b:
             if ib.get("codigo") and ib.get("id"):
                 skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
-                saldos_bling[str(ib["codigo"]).strip()] = float(ib.get("estoque", {}).get("saldoVirtualTotal", 5))
+                
         pg_b += 1
         time.sleep(0.35)
+    id_para_sku = {v: k for k, v in skus_no_bling.items()}
+    todos_ids = list(id_para_sku.keys())
+    for idx in range(0, len(todos_ids), 100):
+        lote_ids = todos_ids[idx:idx + 100]
+        rs = requests.get(f"{BLING_BASE}/estoques/saldos", headers=bling_headers, params={"idsProdutos[]": lote_ids})
+        if rs.status_code == 200:
+            for item_s in rs.json().get("data") or []:
+                pid = item_s.get("produto", {}).get("id")
+                sku_s = id_para_sku.get(pid)
+                if sku_s:
+                    saldos_bling[sku_s] = float(item_s.get("saldoVirtualTotal", 0))
+        time.sleep(0.35)
+    
     stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
 
     for item in produtos_reval:
