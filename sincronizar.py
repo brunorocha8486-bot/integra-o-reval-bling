@@ -254,7 +254,8 @@ def sincronizar():
                 print(f"Debug 133168 Reval: est_raw={est_raw} est_num={est_num} disp={disponivel} seguro={estoque_seguro}", flush=True)
 
             continue
-
+        if criados >= 150:
+            continue
         if not disponivel:
             stats["sem_estoque"] += 1
             if not stats["exemplo_pulado"]:
@@ -376,8 +377,7 @@ def sincronizar():
         else:
             print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:250]}", flush=True)
 
-        if criados >= 150:
-            break
+        
     print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
     with open("estoque_cache.json", "w") as f:
         json.dump(cache_estoque, f)
