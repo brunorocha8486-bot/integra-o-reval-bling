@@ -198,18 +198,26 @@ def sincronizar():
                 
         pg_b += 1
         time.sleep(0.35)
-    id_para_sku = {v: k for k, v in skus_no_bling.items()}
+     id_para_sku = {v: k for k, v in skus_no_bling.items()}
     todos_ids = list(id_para_sku.keys())
-    for idx in range(0, len(todos_ids), 100):
-        lote_ids = todos_ids[idx:idx + 100]
+    for idx in range(0, len(todos_ids), 50):
+        lote_ids = todos_ids[idx:idx + 50]
         rs = requests.get(f"{BLING_BASE}/estoques/saldos", headers=bling_headers, params={"idsProdutos[]": lote_ids})
         if rs.status_code == 200:
             for item_s in rs.json().get("data") or []:
                 pid = item_s.get("produto", {}).get("id")
                 sku_s = id_para_sku.get(pid)
                 if sku_s:
-                    saldos_bling[sku_s] = float(item_s.get("saldoVirtualTotal", 0))
+                    deps = item_s.get("depositos") or []
+                    saldo_val = item_s.get("saldoVirtualTotal")
+                    if saldo_val is None and deps:
+                        saldo_val = sum(float(d.get("saldoVirtual", 0)) for d in deps)
+                    saldos_bling[sku_s] = float(saldo_val or 0)
+        elif idx == 0:
+            print("Aviso saldos Bling:", rs.status_code, rs.text[:150], flush=True)
         time.sleep(0.35)
+    print("Debug 133168 Bling:", saldos_bling.get("133168"), "Total lidos:", len(saldos_bling), flush=True)
+
     
     stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
 
