@@ -246,13 +246,13 @@ def sincronizar():
                 r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
                 time.sleep(0.35)
                 if r_est.status_code in (200, 201):
-                else:
-                    print(f"Erro estoque {sku}: {r_est.status_code} {r_est.text[:150]}", flush=True)
-               if sku == "133168":
-                print(f"Debug 133168 Reval: est_raw={est_raw} est_num={est_num} disp={disponivel} seguro={estoque_seguro}", flush=True)
-    
                     cache_estoque[sku] = estoque_seguro
                     atualizados += 1
+                else:
+                    print(f"Erro estoque {sku}: {r_est.status_code} {r_est.text[:150]}", flush=True)
+            if sku == "133168":
+                print(f"Debug 133168 Reval: est_raw={est_raw} est_num={est_num} disp={disponivel} seguro={estoque_seguro}", flush=True)
+
             continue
 
         if not disponivel:
