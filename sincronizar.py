@@ -174,6 +174,7 @@ def sincronizar():
     atualizados = 0
     criados = 0
     prod_id = None
+    atualizados_preco = 0
 
     cache_estoque = {}
     if os.path.exists("estoque_cache.json"):
@@ -269,7 +270,7 @@ def sincronizar():
             preco_venda = round(preco_venda * 1.065, 2)
 
             chave_preco = f"preco_{sku}"
-            if cache_estoque.get(chave_preco) != preco_venda:
+            if cache_estoque.get(chave_preco) != preco_venda and atualizados_preco < 1500:
                 payload_upd = {
                     "preco": preco_venda,
                     "ncm": "9503.00.99"
@@ -278,6 +279,7 @@ def sincronizar():
                 time.sleep(0.35)
                 if r_upd.status_code in (200, 201, 204):
                     cache_estoque[chave_preco] = preco_venda
+                    atualizados_preco += 1
 
         continue
 
