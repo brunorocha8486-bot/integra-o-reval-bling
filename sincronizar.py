@@ -276,7 +276,6 @@ def sincronizar():
 
         continue
 
-    continue
         
     print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
     with open("estoque_cache.json", "w") as f:
