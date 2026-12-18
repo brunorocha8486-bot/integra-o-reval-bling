@@ -280,6 +280,9 @@ def sincronizar():
                 if r_upd.status_code in (200, 201, 204):
                     cache_estoque[chave_preco] = preco_venda
                     atualizados_preco += 1
+                if atualizados_preco >= 500:
+                    break
+
 
         continue
 
