@@ -173,6 +173,7 @@ def sincronizar():
 
     atualizados = 0
     criados = 0
+    prod_id = None
 
     cache_estoque = {}
     if os.path.exists("estoque_cache.json"):
