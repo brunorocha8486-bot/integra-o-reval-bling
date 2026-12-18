@@ -232,10 +232,10 @@ def sincronizar():
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
         if sku in skus_no_bling:
-            precisa_repor = (estoque_seguro == SALDO_DISPONIVEL and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL)
-            if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
-               prod_id = skus_no_bling[sku]
-               if prod_id and deposito_id:
+        prod_id = skus_no_bling[sku]
+        precisa_repor = (estoque_seguro == SALDO_DISPONIVEL and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL)
+        if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
+            if prod_id and deposito_id:
                 payload_est = {
                     "produto": {"id": prod_id},
                     "deposito": {"id": deposito_id},
@@ -250,133 +250,33 @@ def sincronizar():
                     atualizados += 1
                 else:
                     print(f"Erro estoque {sku}: {r_est.status_code} {r_est.text[:150]}", flush=True)
-            if sku == "133168":
-                print(f"Debug 133168 Reval: est_raw={est_raw} est_num={est_num} disp={disponivel} seguro={estoque_seguro}", flush=True)
 
-            continue
-        if criados >= 0:
-            continue
-        if not disponivel:
-            stats["sem_estoque"] += 1
-            if not stats["exemplo_pulado"]:
-                stats["exmplo_pulado"] = str(item)[:300]
-            continue
+        preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda") or item.get("precoUnitario") or item.get("valor"))
+        if preco_custo > 0 and prod_id:
+            embalagem = 1.50
+            seguranca_cpf = 3.00
+            margem_liquida = 0.15
 
-        tipo_nome = str(item.get("nome") or "").strip()
-        desc_base = str(item.get("descricao") or f"Produto {sku}").strip()
-        marca_txt = str(item.get("marca") or "").strip()
-        if tipo_nome and tipo_nome.upper() not in desc_base.upper():
-            nome = f"{tipo_nome} {desc_base}"
-        else:
-            nome = desc_base
-        if marca_txt and marca_txt.upper() not in nome.upper():
-            nome = f"{nome} {marca_txt}"
-        qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
-        if qtd_emb > 1 and f"{qtd_emb}" not in nome:
-            nome = f"{nome} - C/ {qtd_emb} UN"    
-        nome = nome[:120]
-        if FILTRO_PALAVRAS and not any(p in nome.upper() for p in FILTRO_PALAVRAS):
-            continue
+            preco_venda = (preco_custo + 4.50 + seguranca_cpf + embalagem) / (1.0 - 0.20 - margem_liquida)
+            if preco_venda >= 80.0:
+                preco_venda = (preco_custo + 16.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
+            if preco_venda >= 100.0:
+                preco_venda = (preco_custo + 20.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
+            if preco_venda >= 200.0:
+                preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
 
-        desc_curta = str(item.get("infAdicionais") or nome).strip()
-        preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda")or item.get("prrecoUnitario") or item.get("valor"))
-        if preco_custo <= 0:
-            continue
-        embalagem = 1.50
-        seguranca_cpf = 3.00
-        margem_liquida = 0.15
+            preco_venda = round(preco_venda * 1.065, 2)
 
-        preco_venda = (preco_custo + 4.50 + seguranca_cpf + embalagem) / (1.0 - 0.20 - margem_liquida) if preco_custo > 0 else 10.0
-        if preco_venda >= 80.0:
-            preco_venda = (preco_custo + 16.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-        if preco_venda >= 100.0:
-            preco_venda = (preco_custo + 20.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-        if preco_venda >= 200.0:
-            preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-        preco_venda = round(preco_venda, 2)
-       
-  
-        externas = gerar_links_fotos_reval(reval_token, sku)
-        payload_novo = {
-            "nome": nome,
-            "codigo": sku,
-            "preco": preco_venda,
-            "tipo": "P",
-            "condicao": 1 ,
-            "situacao": "A",
-            "formato": "S",
-            "unidade": "UN",
-            "descricaoCurta": desc_curta,
-            "gtin": str(item.get("codigoBarras") or "").strip(),
-            "marca": str(item.get("marca") or "").strip(),
-            "pesoLiquido": parse_preco(item.get("peso")),
-            "pesoBruto": parse_preco(item.get("peso")),
-            "dimensoes": {
-                "largura": parse_preco(item.get("largura")),
-                "altura": parse_preco(item.get("altura")),
-                "profundidade": parse_preco(item.get("comprimento")),
-                "unidadeMedida": 1
+            payload_upd = {
+                "preco": preco_venda,
+                "ncm": "9503.00.99"
             }
-        }
-        if externas:
-            payload_novo["midia"] = {"imagens": {"imagensURL": externas}}
-            print(f"Links fotos {sku}: {externas}", flush=True)
+            requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_upd)
+            time.sleep(0.35)
 
+        continue
 
-        r_cria = requests.post(f"{BLING_BASE}/produtos", headers=bling_headers, json=payload_novo)
-        time.sleep(0.4)
-        if r_cria.status_code in (200, 201):
-            prod_id = r_cria.json().get("data", {}).get("id")
-
-            criados += 1
-            if prod_id and externas:
-             requests.put(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_novo)
-             time.sleep(0.35)
-            print(f"Criado ({criados}): {sku} - {nome[:30]}", flush=True)
-            nome_up = nome.upper()
-            eh_brinquedo = any(
-                k in nome_up
-                for k in [
-                    "JOGO", "BRINQUEDO", "BONECO", "BONECA", "COPO", "BALAO", "VELA", "GARRAFA", "TAÇA", "OCULOS", "CARRINHO", "CARRO", "PELUCIA",
-                    "MINIATURA", "LIVRO", "ACTION FIGURE", "BICICLETA", "TRICICLO", "VELOTROL", "SKATE",
-                    "BOLA", "PETECA", "PISTA", "BASQUETE", "PANELA", "TINTA", "TABELA", "BLOCO", "EDUCATIVO", "MASSA", "SLIME", "QUEBRA-CABECA",
-                ]
-            )
-            tem_radio = any(
-                k in nome_up
-                for k in ["BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA"]
-            )
-            if prod_id and eh_brinquedo and not tem_radio:
-                requests.patch(
-                    f"{BLING_BASE}/produtos/{prod_id}",
-                    headers=bling_headers,
-                    json={
-                        "categoria": {"id": 14913921},
-                        "camposCustomizados": [
-                            {"idCampoCustomizado": 14745414, "valor": "370432159"},
-                            {"idCampoCustomizado": 14745417, "valor": "Não se aplica"},
-                            {"idCampoCustomizado": 14800000, "valor": "Não se aplica"},
-                            {"idCampoCustomizado": 14800004, "valor": "Não se aplica"},
-                        ],
-                    },
-                )
-                time.sleep(0.35)
-
-            
-
-            if prod_id and deposito_id:
-                payload_est = {
-                    "produto": {"id": prod_id},
-                    "deposito": {"id": deposito_id},
-                    "operacao": "B",
-                    "quantidade": estoque_seguro,
-                    "observacoes": "Estoque inicial Reval"
-                }
-                requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
-                time.sleep(0.35)
-        else:
-            print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:250]}", flush=True)
-
+    continue
         
     print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
     with open("estoque_cache.json", "w") as f:
