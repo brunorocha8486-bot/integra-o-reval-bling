@@ -231,7 +231,7 @@ def sincronizar():
         disponivel = (est_num > 15) if est_num >= 0 else (est_raw in ("A", "S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL"))
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
-       if sku in skus_no_bling:
+        if sku in skus_no_bling:
         prod_id = skus_no_bling[sku]
         precisa_repor = (estoque_seguro == SALDO_DISPONIVEL and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL)
         if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
