@@ -231,8 +231,8 @@ def sincronizar():
         disponivel = (est_num > 15) if est_num >= 0 else (est_raw in ("A", "S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL"))
         estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
 
-        if sku in skus_no_bling:
-           prod_id = skus_no_bling[sku]
+       if sku in skus_no_bling:
+        prod_id = skus_no_bling[sku]
         precisa_repor = (estoque_seguro == SALDO_DISPONIVEL and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL)
         if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
             if prod_id and deposito_id:
@@ -267,12 +267,16 @@ def sincronizar():
 
             preco_venda = round(preco_venda * 1.065, 2)
 
-            payload_upd = {
-                "preco": preco_venda,
-                "ncm": "9503.00.99"
-            }
-            requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_upd)
-            time.sleep(0.35)
+            chave_preco = f"preco_{sku}"
+            if cache_estoque.get(chave_preco) != preco_venda:
+                payload_upd = {
+                    "preco": preco_venda,
+                    "ncm": "9503.00.99"
+                }
+                r_upd = requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_upd)
+                time.sleep(0.35)
+                if r_upd.status_code in (200, 201, 204):
+                    cache_estoque[chave_preco] = preco_venda
 
         continue
 
