@@ -18,7 +18,7 @@ BLING_AUTH_CODE = os.environ.get("BLING_AUTH_CODE", "")
 
 TOKEN_FILE = "bling_tokens.json"
 SALDO_DISPONIVEL = 5
-MARGEM_VENDA = 1.65
+MARGEM_VENDA = 1.76
 FILTRO_PALAVRAS = []
 
 
