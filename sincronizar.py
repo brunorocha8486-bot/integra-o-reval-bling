@@ -254,7 +254,7 @@ def sincronizar():
                 print(f"Debug 133168 Reval: est_raw={est_raw} est_num={est_num} disp={disponivel} seguro={estoque_seguro}", flush=True)
 
             continue
-        if criados >= 150:
+        if criados >= 0:
             continue
         if not disponivel:
             stats["sem_estoque"] += 1
