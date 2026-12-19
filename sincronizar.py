@@ -368,7 +368,7 @@ def sincronizar():
                     if r_est.status_code in (200, 201):
                         cache_estoque[sku] = estoque_seguro
         else:
-    print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:200]}", flush=True)
+                print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:200]}", flush=True)
     print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
     with open("estoque_cache.json", "w") as f:
         json.dump(cache_estoque, f)
