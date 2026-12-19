@@ -270,7 +270,7 @@ def sincronizar():
             preco_venda = round(preco_venda * 1.065, 2)
 
             chave_preco = f"preco_{sku}"
-            if cache_estoque.get(chave_preco) != preco_venda and atualizados_preco < 500:
+            if cache_estoque.get(chave_preco) != preco_venda and atualizados_preco < 100:
                 payload_upd = {
                     "preco": preco_venda,
                     "ncm": "9503.00.99"
@@ -280,7 +280,7 @@ def sincronizar():
                 if r_upd.status_code in (200, 201, 204):
                     cache_estoque[chave_preco] = preco_venda
                     atualizados_preco += 1
-                if atualizados_preco >= 500:
+                if atualizados_preco >= 100:
                     break
 
 
