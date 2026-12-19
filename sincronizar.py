@@ -283,78 +283,92 @@ def sincronizar():
                 if atualizados_preco >= 100:
                     break
 
-
-        continue
-     if estoque_seguro <= 0:
-        continue
-
-    if criados >= 150:
-        continue
-
-    preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda") or item.get("precoUnitario") or item.get("valor"))
-    if preco_custo <= 0:
-        continue
-
-    embalagem = 1.50
-    seguranca_cpf = 3.00
-    margem_liquida = 0.15
-
-    preco_venda = (preco_custo + 4.50 + seguranca_cpf + embalagem) / (1.0 - 0.20 - margem_liquida)
-    if preco_venda >= 80.0:
-        preco_venda = (preco_custo + 16.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-    if preco_venda >= 100.0:
-        preco_venda = (preco_custo + 20.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-    if preco_venda >= 200.0:
-        preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-
-    preco_venda = round(preco_venda * 1.065, 2)
-
-    nome_prod = str(item.get("descricao") or item.get("nome") or item.get("titulo") or f"Produto {sku}").strip()[:120]
-    descricao_curta = str(item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
-
-    peso = float(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso") or 0.3)
-    if peso <= 0:
-        peso = 0.3
-
-    largura = float(item.get("largura") or 15)
-    altura = float(item.get("altura") or 10)
-    comprimento = float(item.get("comprimento") or 20)
-
-    imagens = []
-    url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
-    if isinstance(url_img, str) and url_img.startswith("http"):
-        imagens.append({"link": url_img})
-
-    payload_novo = {
-        "nome": nome_prod,
-        "codigo": sku,
-        "preco": preco_venda,
-        "tipo": "P",
-        "situacao": "A",
-        "formato": "S",
-        "unidade": "UN",
-        "ncm": "9503.00.99",
-        "descricaoCurta": descricao_curta,
-        "pesoLiquido": peso,
-        "pesoBruto": peso,
-        "dimensoes": {
-            "largura": largura if largura > 0 else 15,
-            "altura": altura if altura > 0 else 10,
-            "profundidade": comprimento if comprimento > 0 else 20,
-            "unidadeMedida": 1
-        },
-        "midia": {
-            "imagens": {
-                "externas": imagens
+        if estoque_seguro <= 0:
+           continue
+    
+        if criados >= 150:
+            continue
+    
+        preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda") or item.get("precoUnitario") or item.get("valor"))
+        if preco_custo <= 0:
+            continue
+    
+        embalagem = 1.50
+        seguranca_cpf = 3.00
+        margem_liquida = 0.15
+    
+        preco_venda = (preco_custo + 4.50 + seguranca_cpf + embalagem) / (1.0 - 0.20 - margem_liquida)
+        if preco_venda >= 80.0:
+            preco_venda = (preco_custo + 16.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
+        if preco_venda >= 100.0:
+            preco_venda = (preco_custo + 20.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
+        if preco_venda >= 200.0:
+            preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
+    
+        preco_venda = round(preco_venda * 1.065, 2)
+    
+        nome_prod = str(item.get("descricao") or item.get("nome") or item.get("titulo") or f"Produto {sku}").strip()[:120]
+        descricao_curta = str(item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
+    
+        peso = float(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso") or 0.3)
+        if peso <= 0:
+            peso = 0.3
+    
+        largura = float(item.get("largura") or 15)
+        altura = float(item.get("altura") or 10)
+        comprimento = float(item.get("comprimento") or 20)
+    
+        imagens = []
+        url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
+        if isinstance(url_img, str) and url_img.startswith("http"):
+            imagens.append({"link": url_img})
+    
+        payload_novo = {
+            "nome": nome_prod,
+            "codigo": sku,
+            "preco": preco_venda,
+            "tipo": "P",
+            "situacao": "A",
+            "formato": "S",
+            "unidade": "UN",
+            "ncm": "9503.00.99",
+            "descricaoCurta": descricao_curta,
+            "pesoLiquido": peso,
+            "pesoBruto": peso,
+            "dimensoes": {
+                "largura": largura if largura > 0 else 15,
+                "altura": altura if altura > 0 else 10,
+                "profundidade": comprimento if comprimento > 0 else 20,
+                "unidadeMedida": 1
+            },
+            "midia": {
+                "imagens": {
+                    "externas": imagens
+                }
             }
         }
-    }
-
-    r_cria = requests.post(f"{BLING_BASE}/produtos", headers=bling_headers, json=payload_novo)
-    time.sleep(0.35)
-    if r_cria.status_code in (200, 201):
-        novo_id = (r_cria.json().get("data") or {}).get("id")
-        
+    
+        r_cria = requests.post(f"{BLING_BASE}/produtos", headers=bling_headers, json=payload_novo)
+        time.sleep(0.35)
+        if r_cria.status_code in (200, 201):
+            novo_id = (r_cria.json().get("data") or {}).get("id")
+            if novo_id:
+                skus_no_bling[sku] = novo_id
+                criados += 1
+                if deposito_id:
+                    payload_est = {
+                        "produto": {"id": novo_id},
+                        "deposito": {"id": deposito_id},
+                        "operacao": "B",
+                        "quantidade": estoque_seguro,
+                        "observacoes": f"Cadastro inicial Reval: {est_raw}"
+                    }
+                    r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
+                    time.sleep(0.35)
+                    if r_est.status_code in (200, 201):
+                        cache_estoque[sku] = estoque_seguro
+        else:
+        print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:200]}", flush=True)
     print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
     with open("estoque_cache.json", "w") as f:
         json.dump(cache_estoque, f)
