@@ -311,15 +311,17 @@ def sincronizar():
         nome_prod = str(item.get("descricao") or item.get("nome") or item.get("titulo") or f"Produto {sku}").strip()[:120]
         descricao_curta = str(item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
     
-        peso = float(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso") or 0.3)
-        if peso <= 0:
-            peso = 0.3
-    
-        largura = float(item.get("largura") or 15)
-        altura = float(item.get("altura") or 10)
-        comprimento = float(item.get("comprimento") or 20)
-    
-        imagens = []
+        peso = parse_preco(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso")) or 0.3
+    if peso <= 0:
+        peso = 0.3
+
+        peso = parse_preco(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso")) or 0.3
+    if peso <= 0:
+        peso = 0.3
+
+        largura = parse_preco(item.get("largura")) or 15
+        altura = parse_preco(item.get("altura")) or 10
+        comprimento = parse_preco(item.get("comprimento")) or 20
         url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
         if isinstance(url_img, str) and url_img.startswith("http"):
             imagens.append({"link": url_img})
