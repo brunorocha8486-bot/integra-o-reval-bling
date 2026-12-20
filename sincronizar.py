@@ -282,6 +282,8 @@ def sincronizar():
                     cache_estoque[chave_preco] = preco_venda
                     atualizados_preco += 1
             continue
+        else:
+            continue
 
         if estoque_seguro <= 0:
            continue
