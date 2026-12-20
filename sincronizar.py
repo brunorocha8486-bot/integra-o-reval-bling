@@ -3,35 +3,15 @@ import json
 import base64
 import time
 import requests
-import re
 
-REVAL_BASE = "https://" + "api.reval.net/api"
-BLING_BASE = "https://" + "api.bling.com.br/Api/v3"
-IMG_HOST_URL = "https://" + "api.imgbb.com/1/upload"
-IMGBB_KEY = "dfe01a854e6364a85a2449f4e897cbe6"
-
-REVAL_USER = os.environ.get("REVAL_USER")
-REVAL_PASS = os.environ.get("REVAL_PASS")
+BLING_BASE = "https://api.bling.com.br/Api/v3"
 BLING_CLIENT_ID = os.environ.get("BLING_CLIENT_ID")
 BLING_CLIENT_SECRET = os.environ.get("BLING_CLIENT_SECRET")
 BLING_AUTH_CODE = os.environ.get("BLING_AUTH_CODE", "")
 
 TOKEN_FILE = "bling_tokens.json"
-SALDO_DISPONIVEL = 5
-MARGEM_VENDA = 1.76
-FILTRO_PALAVRAS = []
-
-
-def parse_preco(valor):
-    if valor is None:
-        return 0.0
-    if isinstance(valor, (int, float)):
-        return float(valor)
-    txt = str(valor).replace("R$", "").replace(".", "").replace(",", ".").strip()
-    try:
-        return float(txt)
-    except Exception:
-        return 0.0
+NCM_PADRAO = "9503.00.99"
+LIMITE_POR_EXECUCAO = 1000  # SeguranÃ§a para nÃ£o estourar o tempo do GitHub Actions
 
 
 def get_bling_token():
@@ -71,314 +51,93 @@ def get_bling_token():
     return new_tokens.get("access_token")
 
 
-def get_reval_token():
-    r = requests.get(
-        f"{REVAL_BASE}/get-token",
-        params={"username": REVAL_USER, "password": REVAL_PASS}, verify=False
-    )
-    if r.status_code != 200:
-        raise Exception(f"Erro ao autenticar na Reval: {r.text}")
-    data = r.json()
-    if isinstance(data, str):
-        return data
-    return data.get("token") or data.get("access_token") or str(data)
-
-
-def get_reval_products(reval_token):
-    headers = {"Authorization": f"Bearer {reval_token}"}
-    r = requests.get(
-        f"{REVAL_BASE}/produto/get-all-tabela",
-        headers=headers,
-        params={"usuario": REVAL_USER},
-        timeout=60, verify=False
-    )
-    if r.status_code == 200 and r.text.strip():
-        resp = r.json()
-        return resp.get("models") if isinstance(resp, dict) else resp
-    return []
-def gerar_links_fotos_reval(reval_token, sku):
-
-    headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
-    externas = []
-    try:
-        r = requests.get(
-            f"{REVAL_BASE}/imagem/get-all-imagem",
-            headers=headers_rev,
-            params={"produto": sku},
-            timeout=15, verify=False
-        )
-        if r.status_code == 200 and r.text.strip():
-            dados = r.json()
-            if isinstance(dados, dict) and dados.get("arquivo"):
-                lista = [dados]
-            elif isinstance(dados, list):
-                lista = dados
-            else:
-                lista = dados.get("models") or dados.get("data") or []
-
-            os.makedirs("fotos", exist_ok=True)
-            repo = os.getenv("GITHUB_REPOSITORY", "")
-            for idx, img in enumerate(lista[:6]):
-                    if not isinstance(img, dict):
-                        continue
-                    b64_data = img.get("arquivo")
-                    if not b64_data:
-                        continue
-                    if "," in b64_data:
-                        b64_data = b64_data.split(",", 1)[1]
-                    nome_arq = f"{sku}_{idx}.jpg"
-                    with open(f"fotos/{nome_arq}", "wb") as f_img:
-                        f_img.write(base64.b64decode(b64_data))
-                    if repo:
-                        link_direto = f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"
-                        externas.append({"link": link_direto})
-    except Exception as e:
-        print("Erro foto:", sku, str(e)[:120], flush=True)
-   
-    return externas
-
-
-
-
-def get_bling_deposito_id(bling_headers):
-    r = requests.get(f"{BLING_BASE}/depositos", headers=bling_headers)
-    if r.status_code == 200:
-        depositos = r.json().get("data", [])
-        for d in depositos:
-            if d.get("padrao"):
-                return d.get("id")
-        if depositos:
-            return next(iter(depositos)).get("id")
-    return None
-
-
-def sincronizar():
+def atualizar_apenas_ncm():
     print("1. Autenticando no Bling...", flush=True)
     bling_token = get_bling_token()
-    bling_headers = {
+
+    session = requests.Session()
+    session.headers.update({
         "Authorization": f"Bearer {bling_token}",
         "Content-Type": "application/json",
         "Accept": "application/json"
-    }
+    })
 
-    deposito_id = get_bling_deposito_id(bling_headers)
-    print("Deposito padrao Bling:", deposito_id, flush=True)
-
-    print("2. Autenticando na Reval...", flush=True)
-    reval_token = get_reval_token()
-
-    print("3. Buscando catalogo e estoque da Reval...", flush=True)
-    produtos_reval = get_reval_products(reval_token)
-    print("Total de produtos lidos da Reval:", len(produtos_reval), flush=True)
-
-    atualizados = 0
-    criados = 0
-    prod_id = None
-    atualizados_preco = 0
-    precisa_repor = False
-
-    cache_estoque = {}
-    if os.path.exists("estoque_cache.json"):
-        try:
-            with open("estoque_cache.json", "r") as f:
-                cache_estoque = json.load(f)
-        except Exception:
-            cache_estoque = {}
-
-    skus_no_bling = {}
-    saldos_bling = {}
+    print("2. Buscando produtos no Bling e preenchendo NCM vazio...", flush=True)
     pg_b = 1
+    lidos = 0
+    atualizados = 0
+    pulados = 0
+    erros = 0
+
     while True:
-        rb = requests.get(f"{BLING_BASE}/produtos", headers=bling_headers, params={"pagina": pg_b, "limite": 100})
+        rb = session.get(
+            f"{BLING_BASE}/produtos",
+            params={"pagina": pg_b, "limite": 100}
+        )
+        if rb.status_code == 429:
+            print("Rate limit na listagem, aguardando 2s...", flush=True)
+            time.sleep(2)
+            continue
         if rb.status_code != 200:
+            print(f"Erro ao listar pÃ¡gina {pg_b}: {rb.status_code} {rb.text[:150]}", flush=True)
             break
-        itens_b = rb.json().get("data") or []
-        if not itens_b:
+
+        itens = rb.json().get("data") or []
+        if not itens:
             break
-        for ib in itens_b:
-            if ib.get("codigo") and ib.get("id"):
-                skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
-                
+
+        for item in itens:
+            lidos += 1
+            prod_id = item.get("id")
+            sku = item.get("codigo", "")
+            ncm_atual = str(item.get("ncm") or "").replace(".", "").strip()
+
+            # Se jÃ¡ tiver NCM preenchido (nÃ£o vazio), pula
+            if ncm_atual:
+                pulados += 1
+                continue
+
+            # Atualiza apenas o NCM via PATCH
+            while True:
+                r_upd = session.patch(
+                    f"{BLING_BASE}/produtos/{prod_id}",
+                    json={"ncm": NCM_PADRAO}
+                )
+                if r_upd.status_code == 429:
+                    time.sleep(1.5)
+                    continue
+                break
+
+            if r_upd.status_code in (200, 201, 204):
+                atualizados += 1
+            else:
+                erros += 1
+                print(f"Erro NCM SKU {sku} (ID {prod_id}): {r_upd.status_code} {r_upd.text[:120]}", flush=True)
+
+            time.sleep(0.35)
+
+            if atualizados >= LIMITE_POR_EXECUCAO:
+                print(f"Limite de {LIMITE_POR_EXECUCAO} atualizaÃ§Ãµes atingido nesta rodada.", flush=True)
+                break
+
+        print(f"PÃ¡gina {pg_b} | Lidos: {lidos} | Atualizados: {atualizados} | JÃ¡ tinham NCM: {pulados} | Erros: {erros}", flush=True)
+
+        if atualizados >= LIMITE_POR_EXECUCAO:
+            break
+
         pg_b += 1
         time.sleep(0.35)
-    id_para_sku = {v: k for k, v in skus_no_bling.items()}
-    todos_ids = list(id_para_sku.keys())
-    for idx in range(0, len(todos_ids), 50):
-        lote_ids = todos_ids[idx:idx + 50]
-        rs = requests.get(f"{BLING_BASE}/estoques/saldos", headers=bling_headers, params={"idsProdutos[]": lote_ids})
-        if rs.status_code == 200:
-            for item_s in rs.json().get("data") or []:
-                pid = item_s.get("produto", {}).get("id")
-                sku_s = id_para_sku.get(pid)
-                if sku_s:
-                    deps = item_s.get("depositos") or []
-                    saldo_val = item_s.get("saldoVirtualTotal")
-                    if saldo_val is None and deps:
-                        saldo_val = sum(float(d.get("saldoVirtual", 0)) for d in deps)
-                    saldos_bling[sku_s] = float(saldo_val or 0)
-        elif idx == 0:
-            print("Aviso saldos Bling:", rs.status_code, rs.text[:150], flush=True)
-        time.sleep(0.35)
-    print("Debug 133168 Bling:", saldos_bling.get("133168"), "Total lidos:", len(saldos_bling), flush=True)
 
-    
-    stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
+    print(f"RESUMO FINAL -> Lidos: {lidos} | Atualizados com NCM: {atualizados} | Pulados: {pulados} | Erros: {erros}", flush=True)
 
-    for item in produtos_reval:
-        sku = str(item.get("codigo") or "").strip()
-        if not sku:
-            continue
-
-        est_raw = str(item.get("estoque") or item.get("saldo") or item.get("estoqueDisponivel") or item.get("quantidadeDisponivel") or "").strip().upper()
-        est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
-        disponivel = (est_num > 15) if est_num >= 0 else (est_raw in ("A", "S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÍVEL"))
-        estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
-
-        if sku in skus_no_bling:
-           prod_id = skus_no_bling[sku]
-           precisa_repor = (estoque_seguro == SALDO_DISPONIVEL and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL)
-        if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
-            if prod_id and deposito_id:
-                payload_est = {
-                    "produto": {"id": prod_id},
-                    "deposito": {"id": deposito_id},
-                    "operacao": "B",
-                    "quantidade": estoque_seguro,
-                    "observacoes": f"Reval status: {est_raw}"
-                }
-                r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
-                time.sleep(0.35)
-                if r_est.status_code in (200, 201):
-                    cache_estoque[sku] = estoque_seguro
-                    atualizados += 1
-                else:
-                    print(f"Erro estoque {sku}: {r_est.status_code} {r_est.text[:150]}", flush=True)
-
-        preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda") or item.get("precoUnitario") or item.get("valor"))
-        if preco_custo > 0 and prod_id:
-            embalagem = 1.50
-            seguranca_cpf = 3.00
-            margem_liquida = 0.15
-
-            preco_venda = (preco_custo + 4.50 + seguranca_cpf + embalagem) / (1.0 - 0.20 - margem_liquida)
-            if preco_venda >= 80.0:
-                preco_venda = (preco_custo + 16.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-            if preco_venda >= 100.0:
-                preco_venda = (preco_custo + 20.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-            if preco_venda >= 200.0:
-                preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-
-            preco_venda = round(preco_venda * 1.065, 2)
-
-            chave_preco = f"preco_{sku}"
-            if cache_estoque.get(chave_preco) != preco_venda and atualizados_preco < 150:
-                payload_upd = {
-                    "preco": preco_venda,
-                    "ncm": "9503.00.99"
-                }
-                r_upd = requests.patch(f"{BLING_BASE}/produtos/{prod_id}", headers=bling_headers, json=payload_upd)
-                time.sleep(0.35)
-                if r_upd.status_code in (200, 201, 204):
-                    cache_estoque[chave_preco] = preco_venda
-                    atualizados_preco += 1
-            continue
-        else:
-            continue
-
-        if estoque_seguro <= 0:
-           continue
-    
-        if criados >= 30:
-            continue
-    
-        preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda") or item.get("precoUnitario") or item.get("valor"))
-        if preco_custo <= 0:
-            continue
-    
-        embalagem = 1.50
-        seguranca_cpf = 3.00
-        margem_liquida = 0.15
-    
-        preco_venda = (preco_custo + 4.50 + seguranca_cpf + embalagem) / (1.0 - 0.20 - margem_liquida)
-        if preco_venda >= 80.0:
-            preco_venda = (preco_custo + 16.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-        if preco_venda >= 100.0:
-            preco_venda = (preco_custo + 20.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-        if preco_venda >= 200.0:
-            preco_venda = (preco_custo + 26.00 + seguranca_cpf + embalagem) / (1.0 - 0.14 - margem_liquida)
-    
-        preco_venda = round(preco_venda * 1.065, 2)
-    
-        nome_prod = str(item.get("descricao") or item.get("nome") or item.get("titulo") or f"Produto {sku}").strip()[:120]
-        descricao_curta = str(item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
-    
-        peso = parse_preco(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso")) or 0.3
-    if peso <= 0:
-        peso = 0.3
-
-        largura = parse_preco(item.get("largura")) or 15
-        altura = parse_preco(item.get("altura")) or 10
-        comprimento = parse_preco(item.get("comprimento")) or 20
-        url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
-        if isinstance(url_img, str) and url_img.startswith("http"):
-            imagens.append({"link": url_img})
-    
-        payload_novo = {
-            "nome": nome_prod,
-            "codigo": sku,
-            "preco": preco_venda,
-            "tipo": "P",
-            "situacao": "A",
-            "formato": "S",
-            "unidade": "UN",
-            "ncm": "9503.00.99",
-            "descricaoCurta": descricao_curta,
-            "pesoLiquido": peso,
-            "pesoBruto": peso,
-            "dimensoes": {
-                "largura": largura if largura > 0 else 15,
-                "altura": altura if altura > 0 else 10,
-                "profundidade": comprimento if comprimento > 0 else 20,
-                "unidadeMedida": 1
-            },
-            "midia": {
-                "imagens": {
-                    "externas": imagens
-                }
-            }
-        }
-    
-        r_cria = requests.post(f"{BLING_BASE}/produtos", headers=bling_headers, json=payload_novo)
-        time.sleep(0.35)
-        if r_cria.status_code in (200, 201):
-            novo_id = (r_cria.json().get("data") or {}).get("id")
-            if novo_id:
-                skus_no_bling[sku] = novo_id
-                criados += 1
-                if deposito_id:
-                    payload_est = {
-                        "produto": {"id": novo_id},
-                        "deposito": {"id": deposito_id},
-                        "operacao": "B",
-                        "quantidade": estoque_seguro,
-                        "observacoes": f"Cadastro inicial Reval: {est_raw}"
-                    }
-                    r_est = requests.post(f"{BLING_BASE}/estoques", headers=bling_headers, json=payload_est)
-                    time.sleep(0.35)
-                    if r_est.status_code in (200, 201):
-                        cache_estoque[sku] = estoque_seguro
-        else:
-                print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:200]}", flush=True)
-    print("RESUMO:", len(skus_no_bling), stats["sem_estoque"], stats["exemplo_pulado"], flush=True)        
-    with open("estoque_cache.json", "w") as f:
-        json.dump(cache_estoque, f)
+    # Salva apenas o token atualizado no repositÃ³rio
     repo = os.getenv("GITHUB_REPOSITORY", "")
     tok = os.getenv("GITHUB_TOKEN", "")
     if repo and tok:
         url_git = f"https://x-access-token:{tok}@github.com/{repo}.git"
         os.system('git config user.name "bot" && git config user.email "bot@github.com"')
-        os.system(f'git add fotos estoque_cache.json bling_tokens.json && git commit -m "fotos e cache" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
+        os.system(f'git add bling_tokens.json && git commit -m "atualiza token bling" && git pull --rebase --autostash {url_git} main && git push {url_git} HEAD:main')
 
 
 if __name__ == "__main__":
-    sincronizar()
+    atualizar_apenas_ncm()
