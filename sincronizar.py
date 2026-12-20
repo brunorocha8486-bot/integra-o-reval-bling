@@ -288,7 +288,7 @@ def sincronizar():
         if estoque_seguro <= 0:
            continue
     
-        if criados >= 150:
+        if criados >= 30:
             continue
     
         preco_custo = parse_preco(item.get("preco") or item.get("precoTabela") or item.get("precoVenda") or item.get("precoUnitario") or item.get("valor"))
