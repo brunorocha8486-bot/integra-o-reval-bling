@@ -315,10 +315,6 @@ def sincronizar():
     if peso <= 0:
         peso = 0.3
 
-        peso = parse_preco(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso")) or 0.3
-    if peso <= 0:
-        peso = 0.3
-
         largura = parse_preco(item.get("largura")) or 15
         altura = parse_preco(item.get("altura")) or 10
         comprimento = parse_preco(item.get("comprimento")) or 20
