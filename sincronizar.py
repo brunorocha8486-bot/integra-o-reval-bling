@@ -7,7 +7,7 @@ import requests
 BLING_BASE = "https://api.bling.com.br/Api/v3"
 TOKEN_FILE = "bling_tokens.json"
 NCM_PADRAO = "9503.00.99"
-LIMITE_POR_RODADA = 200
+LIMITE_POR_RODADA = 1000
 
 
 def get_token():
