@@ -6,8 +6,26 @@ import requests
 
 BLING_BASE = "https://api.bling.com.br/Api/v3"
 TOKEN_FILE = "bling_tokens.json"
+ESTADO_FILE = "ncm_verificados.json"
+
 NCM_PADRAO = "9503.00.99"
-LIMITE_POR_RODADA = 1000
+LIMITE_POR_RODADA = 400
+PAGINA_INICIAL = 22
+
+
+def carregar_verificados():
+    if not os.path.exists(ESTADO_FILE):
+        return set()
+    try:
+        with open(ESTADO_FILE, "r") as f:
+            return set(json.load(f))
+    except Exception:
+        return set()
+
+
+def salvar_verificados(verificados):
+    with open(ESTADO_FILE, "w") as f:
+        json.dump(sorted(verificados), f)
 
 
 def get_token():
@@ -91,7 +109,8 @@ def rodar():
         "Accept": "application/json",
     })
 
-    pagina = 1
+    verificados = carregar_verificados()
+    pagina = PAGINA_INICIAL
     corrigidos = 0
     pulados = 0
     erros = 0
@@ -105,6 +124,7 @@ def rodar():
 
         itens = (r.json() or {}).get("data") or []
         if not itens:
+            print(f"Fim do catÃ¡logo na pÃ¡g {pagina}.", flush=True)
             break
 
         for item in itens:
@@ -112,6 +132,10 @@ def rodar():
                 break
             prod_id = item.get("id")
             if not prod_id:
+                continue
+
+            if prod_id in verificados:
+                pulados += 1
                 continue
 
             det = req(session, "GET", f"{BLING_BASE}/produtos/{prod_id}")
@@ -123,6 +147,7 @@ def rodar():
             data = (det.json() or {}).get("data") or {}
             ncm_atual = str(((data.get("tributacao") or {}).get("ncm")) or "").replace(".", "").strip()
             if ncm_atual:
+                verificados.add(prod_id)
                 pulados += 1
                 continue
 
@@ -135,12 +160,14 @@ def rodar():
                 teste_impresso = True
 
             if put_r.status_code in (200, 201, 204):
+                verificados.add(prod_id)
                 corrigidos += 1
             else:
                 erros += 1
                 print(f"Falha PUT {data.get('codigo')} ({prod_id}): {put_r.status_code} {put_r.text[:180]}", flush=True)
 
-        print(f"PÃ¡g {pagina} | Corrigidos: {corrigidos} | Pulados: {pulados} | Erros: {erros}", flush=True)
+        salvar_verificados(verificados)
+        print(f"PÃ¡g {pagina} | Corrigidos: {corrigidos} | Pulados: {pulados} | Erros: {erros} | Total salvos: {len(verificados)}", flush=True)
         pagina += 1
 
 
