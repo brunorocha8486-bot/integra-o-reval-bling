@@ -1,0 +1,1 @@
+raise Exception(f"Falha ao obter token inicial do Bling: {r.text}")
