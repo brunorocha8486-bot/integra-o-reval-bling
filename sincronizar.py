@@ -346,4 +346,289 @@ def sincronizar():
     cache_fotos = carregar_json(CACHE_FOTOS_INDEX, {})
 
     print("4. Listando produtos no Bling...", flush=True)
-    skus_no_bling
+    skus_no_bling = {}
+    pg_b = 1
+    while True:
+        try:
+            rb = req_bling(session, "GET", f"{BLING_BASE}/produtos", params={"pagina": pg_b, "limite": 100})
+        except Exception as exc:
+            print(f"Aviso pagina {pg_b} Bling: {str(exc)[:120]}", flush=True)
+            break
+        if rb.status_code != 200:
+            print(f"Aviso status {rb.status_code} na pagina {pg_b} Bling", flush=True)
+            break
+        itens_b = (rb.json() or {}).get("data") or []
+        if not itens_b:
+            break
+        for ib in itens_b:
+            if ib.get("codigo") and ib.get("id"):
+                skus_no_bling[str(ib["codigo"]).strip()] = ib["id"]
+        if pg_b % 10 == 0:
+            print(f"   Bling pag {pg_b}: {len(skus_no_bling)} SKUs ({time.monotonic() - inicio:.1f}s)", flush=True)
+        pg_b += 1
+        time.sleep(0.25)
+
+    print(f"Total SKUs no Bling: {len(skus_no_bling)}. Buscando saldos...", flush=True)
+    saldos_bling = {}
+    id_para_sku = {v: k for k, v in skus_no_bling.items()}
+    todos_ids = list(id_para_sku.keys())
+    for idx in range(0, len(todos_ids), 50):
+        if time.monotonic() - inicio > MAX_SEGUNDOS_EXECUCAO * 0.45:
+            print("Aviso: teto parcial atingido na leitura de saldos; seguindo com o que ja foi lido.", flush=True)
+            break
+        lote_ids = todos_ids[idx:idx + 50]
+        try:
+            rs = req_bling(session, "GET", f"{BLING_BASE}/estoques/saldos", params={"idsProdutos[]": lote_ids})
+        except Exception as exc:
+            print(f"Aviso saldos lote {idx}: {str(exc)[:120]}", flush=True)
+            continue
+        if rs.status_code == 200:
+            for item_s in (rs.json() or {}).get("data") or []:
+                pid = (item_s.get("produto") or {}).get("id")
+                sku_s = id_para_sku.get(pid)
+                if sku_s:
+                    deps = item_s.get("depositos") or []
+                    saldo_val = item_s.get("saldoVirtualTotal")
+                    if saldo_val is None and deps:
+                        saldo_val = sum(float(d.get("saldoVirtual", 0)) for d in deps)
+                    saldos_bling[sku_s] = float(saldo_val or 0)
+        time.sleep(0.25)
+
+    atualizados = 0
+    atualizados_preco = 0
+    atualizados_foto = 0
+    criados = 0
+    erros_loop = 0
+    parou_por_tempo = False
+    contador_fotos = {"buscas": 0}
+    stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
+
+    print("5. Processando itens Reval -> Bling...", flush=True)
+    for i, item in enumerate(produtos_reval, start=1):
+        if time.monotonic() - inicio >= MAX_SEGUNDOS_EXECUCAO:
+            parou_por_tempo = True
+            print(f"AVISO: Tempo limite ({MAX_SEGUNDOS_EXECUCAO}s) atingido no item {i}/{total_reval}.", flush=True)
+            break
+
+        if i % 250 == 0 or i == total_reval:
+            print(
+                f"Progresso {i}/{total_reval} ({time.monotonic() - inicio:.0f}s) | "
+                f"Novos:{criados} Est:{atualizados} Put:{atualizados_preco} Fotos:{atualizados_foto} Err:{erros_loop}",
+                flush=True,
+            )
+
+        sku = str(item.get("codigo") or "").strip()
+        if not sku:
+            continue
+
+        est_raw = str(
+            item.get("estoque")
+            or item.get("saldo")
+            or item.get("estoqueDisponivel")
+            or item.get("quantidadeDisponivel")
+            or ""
+        ).strip().upper()
+        est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
+        disponivel = (est_num > ESTOQUE_PAUSA_LIMITE) if est_num >= 0 else (
+            est_raw in ("A", "S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÃVEL")
+        )
+        estoque_seguro = SALDO_DISPONIVEL if disponivel else 0
+
+        preco_custo = parse_preco(
+            item.get("preco")
+            or item.get("precoTabela")
+            or item.get("precoVenda")
+            or item.get("precoUnitario")
+            or item.get("valor")
+        )
+        preco_venda = calcular_preco_venda(preco_custo) if preco_custo > 0 else 0.0
+
+        if sku in skus_no_bling:
+            prod_id = skus_no_bling[sku]
+            stats["ja_bling"] += 1
+            precisa_repor = (
+                estoque_seguro == SALDO_DISPONIVEL
+                and saldos_bling.get(sku, SALDO_DISPONIVEL) < SALDO_DISPONIVEL
+            )
+            if cache_estoque.get(sku) != estoque_seguro or precisa_repor:
+                if deposito_id:
+                    payload_est = {
+                        "produto": {"id": prod_id},
+                        "deposito": {"id": deposito_id},
+                        "operacao": "B",
+                        "quantidade": estoque_seguro,
+                        "observacoes": f"Reval status: {est_raw}",
+                    }
+                    try:
+                        r_est = req_bling(session, "POST", f"{BLING_BASE}/estoques", json=payload_est)
+                        time.sleep(0.25)
+                        if r_est.status_code in (200, 201):
+                            cache_estoque[sku] = estoque_seguro
+                            atualizados += 1
+                        else:
+                            erros_loop += 1
+                    except Exception:
+                        erros_loop += 1
+
+            precisa_ncm_preco = (
+                preco_venda > 0
+                and prod_id not in verificados_ncm
+                and atualizados_preco < LIMITE_PUT_POR_RODADA
+                and cache_estoque.get(f"preco_{sku}") != preco_venda
+            )
+            precisa_foto = (
+                prod_id not in fotos_enviadas_bling
+                and atualizados_foto < LIMITE_FOTOS_EXISTENTES_POR_RODADA
+            )
+
+            if precisa_ncm_preco or precisa_foto:
+                try:
+                    det = req_bling(session, "GET", f"{BLING_BASE}/produtos/{prod_id}")
+                    if det.status_code == 200:
+                        data_prod = (det.json() or {}).get("data") or {}
+                        ja_tem_foto = produto_tem_midia(data_prod)
+                        if ja_tem_foto:
+                            fotos_enviadas_bling.add(prod_id)
+
+                        novas_externas = []
+                        if not ja_tem_foto and precisa_foto:
+                            novas_externas = gerar_links_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
+
+                        precisa_condicao = data_prod.get("condicao") != CONDICAO_PADRAO
+
+                        if precisa_ncm_preco or novas_externas or precisa_condicao:
+                            trib = dict(data_prod.get("tributacao") or {})
+                            trib["ncm"] = NCM_PADRAO
+                            trib["origem"] = ORIGEM_PADRAO
+                            nome_formatado = data_prod.get("nome") or montar_nome_produto(item, sku)
+                            payload_put = {
+                                "nome": nome_formatado,
+                                "codigo": data_prod.get("codigo"),
+                                "preco": preco_venda if preco_venda > 0 else data_prod.get("preco"),
+                                "tipo": data_prod.get("tipo", "P"),
+                                "situacao": "A" if estoque_seguro > 0 else "I",
+                                "formato": data_prod.get("formato", "S"),
+                                "unidade": data_prod.get("unidade") or "UN",
+                                "condicao": CONDICAO_PADRAO,
+                                "tributacao": trib,
+                            }
+                            if data_prod.get("gtin"):
+                                payload_put["gtin"] = data_prod["gtin"]
+                            if data_prod.get("marca"):
+                                payload_put["marca"] = data_prod["marca"]
+                            if novas_externas:
+                                payload_put["midia"] = {"imagens": {"externas": novas_externas}}
+                            elif isinstance(data_prod.get("midia"), dict):
+                                payload_put["midia"] = data_prod["midia"]
+
+                            r_upd = req_bling(session, "PUT", f"{BLING_BASE}/produtos/{prod_id}", json=payload_put)
+                            time.sleep(0.25)
+                            if r_upd.status_code in (200, 201, 204):
+                                if precisa_ncm_preco:
+                                    cache_estoque[f"preco_{sku}"] = preco_venda
+                                    verificados_ncm.add(prod_id)
+                                    atualizados_preco += 1
+                                if novas_externas:
+                                    fotos_enviadas_bling.add(prod_id)
+                                    atualizados_foto += 1
+                                aplicar_regras_brinquedo(session, prod_id, nome_formatado)
+                            else:
+                                erros_loop += 1
+                                print(f"Aviso Bling PUT {sku}: {r_upd.status_code} {r_upd.text[:160]}", flush=True)
+                except Exception:
+                    erros_loop += 1
+            continue
+
+        if estoque_seguro <= 0:
+            stats["sem_estoque"] += 1
+            if not stats["exemplo_pulado"]:
+                stats["exemplo_pulado"] = sku
+            continue
+
+        if criados >= LIMITE_NOVOS_POR_RODADA or preco_custo <= 0:
+            continue
+
+        externas = gerar_links_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
+        nome_prod = montar_nome_produto(item, sku)
+        descricao_curta = str(item.get("infAdicionais") or item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
+        peso = parse_preco(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso")) or 0.3
+        if peso <= 0:
+            peso = 0.3
+
+        payload_novo = {
+            "nome": nome_prod,
+            "codigo": sku,
+            "preco": preco_venda,
+            "tipo": "P",
+            "situacao": "A",
+            "formato": "S",
+            "unidade": "UN",
+            "condicao": CONDICAO_PADRAO,
+            "descricaoCurta": descricao_curta,
+            "gtin": str(item.get("codigoBarras") or "").strip(),
+            "marca": str(item.get("marca") or "").strip(),
+            "pesoLiquido": peso,
+            "pesoBruto": peso,
+            "dimensoes": {
+                "largura": parse_preco(item.get("largura")) or 15,
+                "altura": parse_preco(item.get("altura")) or 10,
+                "profundidade": parse_preco(item.get("comprimento")) or 20,
+                "unidadeMedida": 1,
+            },
+            "tributacao": {
+                "ncm": NCM_PADRAO,
+                "origem": ORIGEM_PADRAO,
+            },
+        }
+        if externas:
+            payload_novo["midia"] = {"imagens": {"externas": externas}}
+
+        try:
+            r_cria = req_bling(session, "POST", f"{BLING_BASE}/produtos", json=payload_novo)
+            time.sleep(0.25)
+            if r_cria.status_code in (200, 201):
+                novo_id = ((r_cria.json() or {}).get("data") or {}).get("id")
+                if novo_id:
+                    skus_no_bling[sku] = novo_id
+                    verificados_ncm.add(novo_id)
+                    if externas:
+                        fotos_enviadas_bling.add(novo_id)
+                        req_bling(session, "PUT", f"{BLING_BASE}/produtos/{novo_id}", json=payload_novo)
+                        time.sleep(0.25)
+                    aplicar_regras_brinquedo(session, novo_id, nome_prod)
+                    criados += 1
+                    if deposito_id:
+                        payload_est = {
+                            "produto": {"id": novo_id},
+                            "deposito": {"id": deposito_id},
+                            "operacao": "B",
+                            "quantidade": estoque_seguro,
+                            "observacoes": f"Cadastro inicial Reval: {est_raw}",
+                        }
+                        r_est = req_bling(session, "POST", f"{BLING_BASE}/estoques", json=payload_est)
+                        time.sleep(0.25)
+                        if r_est.status_code in (200, 201):
+                            cache_estoque[sku] = estoque_seguro
+            else:
+                erros_loop += 1
+                print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:200]}", flush=True)
+        except Exception as exc:
+            erros_loop += 1
+            print(f"Erro ao criar {sku}: {str(exc)[:120]}", flush=True)
+
+    salvar_json(CACHE_ESTOQUE_FILE, cache_estoque)
+    salvar_json(ESTADO_NCM_FILE, sorted(verificados_ncm))
+    salvar_json(FOTOS_BLING_FILE, sorted(fotos_enviadas_bling))
+    if SALVAR_FOTOS_NO_DISCO:
+        salvar_json(CACHE_FOTOS_INDEX, cache_fotos)
+
+    print(
+        f"RESUMO | Bling: {len(skus_no_bling)} | Novos: {criados} | FotosEnv: {atualizados_foto} | "
+        f"Estoque: {atualizados} | Preco/NCM: {atualizados_preco} | SemEst: {stats['sem_estoque']} | "
+        f"Erros: {erros_loop} | ParouTempo: {parou_por_tempo}",
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    sincronizar()
