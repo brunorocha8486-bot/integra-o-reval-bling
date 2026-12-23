@@ -1,4 +1,6 @@
-import os
+import py_compile
+
+codigo = '''import os
 import re
 import json
 import time
@@ -31,12 +33,34 @@ CONDICAO_PADRAO = 1  # 1 = Novo (0 = Nao especificado, 2 = Usado)
 SALDO_DISPONIVEL = 5
 ESTOQUE_PAUSA_LIMITE = 15
 
+# Regras de brinquedos (do prin.py)
+CATEGORIA_BRINQUEDO_ID = 14913921
+CAMPOS_CUSTOM_BRINQUEDO = [
+    {"idCampoCustomizado": 14745414, "valor": 370432159},
+    {"idCampoCustomizado": 14745417, "valor": "NÃ£o se aplica"},
+    {"idCampoCustomizado": 14800000, "valor": "NÃ£o se aplica"},
+    {"idCampoCustomizado": 14800004, "valor": "NÃ£o se aplica"},
+]
+PALAVRAS_BRINQUEDO = [
+    "JOGO", "BRINQUEDO", "BONECO", "PELUCIA", "MINIATURA", "ACTION FIGURE",
+    "BICICLETA", "TRICICLO", "VELOTROL", "SKATE", "BOLA", "PETECA", "PIPA",
+    "RAQUETE", "PATINETE", "BLOCOS", "LEGO", "SLIME", "AMOEBAS", "AMOEBA",
+    "PISTA", "COZINHA INFANTIL", "FERREMENTAS INFANTIL", "CUBO MAGICO",
+    "XADREZ", "DAMA", "KIT MEDICO", "IOIO", "BONECA", "CARRINHO",
+    "MASSA DE MODELAR", "MASSA PARA MODELAR", "MASSINHA",
+    "QUEBRA-CABECA", "QUEBRA CABECA", "DOMINO", "BARALHO", "PUZZLE",
+]
+PALAVRAS_RADIO = [
+    "BLUETOOTH", "BLUET.", "WIFI", "WI-FI", "CONTROLE", "RADIO", "PILHA", "BATERIA",
+]
+
 # Limites enxutos para economizar minutos no GitHub Actions
 LIMITE_NOVOS_POR_RODADA = 50
 LIMITE_PUT_POR_RODADA = 50
 LIMITE_FOTOS_EXISTENTES_POR_RODADA = int(os.environ.get("LIMITE_FOTOS_EXISTENTES_POR_RODADA", "50"))
 MAX_BUSCAS_FOTO_POR_RODADA = int(os.environ.get("MAX_BUSCAS_FOTO_POR_RODADA", "50"))
 MAX_SEGUNDOS_EXECUCAO = int(os.environ.get("MAX_SEGUNDOS_EXECUCAO", "360"))
+SALVAR_FOTOS_NO_DISCO = os.environ.get("SALVAR_FOTOS_NO_DISCO", "0").strip() == "1"
 
 
 def carregar_json(caminho, padrao):
@@ -84,45 +108,24 @@ def calcular_preco_venda(preco_custo):
     return round(preco_venda * 1.065, 2)
 
 
-def formatar_titulo_com_quantidade(nome, item=None, unidade="UN"):
-    nome_limpo = " ".join(str(nome or "").split()).strip()
-    item = item or {}
+def montar_nome_produto(item, sku):
+    tipo_nome = str(item.get("nome") or "").strip()
+    desc_base = str(item.get("descricao") or item.get("titulo") or f"Produto {sku}").strip()
+    marca_txt = str(item.get("marca") or "").strip()
 
-    qtd = 0
-    for chave in ("quantidade", "quantidadeKit", "qtdEmbalagem", "qtdeEmbalagem", "quantidadeEmbalagem", "multipack"):
-        val = item.get(chave)
-        if val is not None:
-            try:
-                num = int(float(str(val).replace(",", ".")))
-                if num > 1:
-                    qtd = num
-                    break
-            except Exception:
-                pass
+    if tipo_nome and tipo_nome.upper() not in desc_base.upper():
+        nome = f"{tipo_nome} {desc_base}"
+    else:
+        nome = desc_base
+    if marca_txt and marca_txt.upper() not in nome.upper():
+        nome = f"{nome} {marca_txt}"
+    nome = " ".join(nome.split()).strip()
 
-    if qtd <= 1:
-        m = re.search(
-            r"\b(?:kit|pack|cx|caixa|pct|pacote|cj|conjunto)\s*(?:c/?|com)?\s*(\d+)\b|\b(\d+)\s*(?:un|und|pcs|peÃ§as|pecas)\b",
-            nome_limpo,
-            flags=re.IGNORECASE,
-        )
-        if m:
-            qtd = int(m.group(1) or m.group(2))
-
-    if qtd <= 1:
-        return nome_limpo[:120]
-
-    ja_tem = re.search(
-        rf"\b(kit|pack|cx|caixa|pct|pacote|un|und)\s*c/?\s*{qtd}\b|\b{qtd}\s*(un|und|pcs|peÃ§as|pecas)\b",
-        nome_limpo,
-        flags=re.IGNORECASE,
-    )
-    if ja_tem:
-        return nome_limpo[:120]
-
-    un_txt = str(unidade or "UN").strip().lower()
-    sufixo = f" - Kit {qtd} {un_txt}"
-    return f"{nome_limpo[: 120 - len(sufixo)]}{sufixo}"
+    qtd_emb = int(parse_preco(item.get("embalagem") or item.get("qtdeEmbalagem") or item.get("fator") or 1))
+    if qtd_emb > 1 and str(qtd_emb) not in nome:
+        sufixo = f" - C/ {qtd_emb} UN"
+        nome = f"{nome[: 120 - len(sufixo)]}{sufixo}"
+    return nome[:120]
 
 
 def req_bling(session, method, url, **kwargs):
@@ -166,6 +169,9 @@ def get_bling_token():
             new_tokens = r.json()
             salvar_json(TOKEN_FILE, new_tokens)
             return new_tokens.get("access_token")
+
+    if not BLING_AUTH_CODE:
+        raise Exception("Token do Bling expirado/ausente e BLING_AUTH_CODE nao configurado.")
 
     r = requests.post(
         f"{BLING_BASE}/oauth/token",
@@ -211,17 +217,22 @@ def get_reval_products(reval_token):
     return []
 
 
-def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
+def gerar_links_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
     repo = os.getenv("GITHUB_REPOSITORY", "")
 
+    url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
+    if isinstance(url_img, str) and url_img.startswith("http"):
+        externas.append({"link": url_img})
+
     chave_sku = f"sku_{sku}"
-    if cache_fotos.get(chave_sku):
+    if SALVAR_FOTOS_NO_DISCO and cache_fotos.get(chave_sku):
         for nome_arq in cache_fotos[chave_sku]:
             caminho = os.path.join(CACHE_FOTOS_DIR, nome_arq)
-            if os.path.exists(caminho) and repo:
-                externas.append({"link": f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"})
+            link = f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}" if repo else ""
+            if os.path.exists(caminho) and link and not any(e.get("link") == link for e in externas):
+                externas.append({"link": link})
         if externas:
             return externas
 
@@ -246,7 +257,6 @@ def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
             else:
                 lista = dados.get("models") or dados.get("data") or []
 
-            os.makedirs(CACHE_FOTOS_DIR, exist_ok=True)
             nomes_salvos = []
             for idx, img in enumerate(lista[:6]):
                 if not isinstance(img, dict):
@@ -257,14 +267,18 @@ def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
                 if "," in b64_data:
                     b64_data = b64_data.split(",", 1)[1]
                 raw_bytes = base64.b64decode(b64_data)
-                digest = hashlib.sha256(raw_bytes).hexdigest()[:10]
-                nome_arq = f"{sku}_{idx}_{digest}.jpg"
-                caminho = os.path.join(CACHE_FOTOS_DIR, nome_arq)
-                with open(caminho, "wb") as f_img:
-                    f_img.write(raw_bytes)
-                nomes_salvos.append(nome_arq)
-                if repo:
-                    externas.append({"link": f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"})
+                if SALVAR_FOTOS_NO_DISCO:
+                    os.makedirs(CACHE_FOTOS_DIR, exist_ok=True)
+                    digest = hashlib.sha256(raw_bytes).hexdigest()[:10]
+                    nome_arq = f"{sku}_{idx}_{digest}.jpg"
+                    caminho = os.path.join(CACHE_FOTOS_DIR, nome_arq)
+                    with open(caminho, "wb") as f_img:
+                        f_img.write(raw_bytes)
+                    nomes_salvos.append(nome_arq)
+                    if repo:
+                        link = f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"
+                        if not any(e.get("link") == link for e in externas):
+                            externas.append({"link": link})
             if nomes_salvos:
                 cache_fotos[chave_sku] = nomes_salvos
     except Exception as e:
@@ -277,6 +291,21 @@ def produto_tem_midia(data_prod):
     midia = data_prod.get("midia") or {}
     imagens = midia.get("imagens") or {}
     return bool(imagens.get("internas") or imagens.get("externas"))
+
+
+def aplicar_regras_brinquedo(session, prod_id, nome_prod):
+    nome_up = str(nome_prod or "").upper()
+    eh_brinquedo = any(k in nome_up for k in PALAVRAS_BRINQUEDO)
+    tem_radio = any(k in nome_up for k in PALAVRAS_RADIO)
+    if not (prod_id and eh_brinquedo and not tem_radio):
+        return
+    try:
+        req_bling(session, "PATCH", f"{BLING_BASE}/produtos/{prod_id}", json={"categoria": {"id": CATEGORIA_BRINQUEDO_ID}})
+        time.sleep(0.25)
+        req_bling(session, "PATCH", f"{BLING_BASE}/produtos/{prod_id}", json={"camposCustomizados": CAMPOS_CUSTOM_BRINQUEDO})
+        time.sleep(0.25)
+    except Exception as exc:
+        print(f"Aviso brinquedo {prod_id}: {str(exc)[:120]}", flush=True)
 
 
 def get_bling_deposito_id(session):
@@ -401,7 +430,7 @@ def sincronizar():
             or item.get("quantidadeDisponivel")
             or ""
         ).strip().upper()
-        est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
+        est_num = float(est_raw.replace(",", ".")) if re.match(r"^\\d+([.,]\\d+)?$", est_raw) else -1
         disponivel = (est_num > ESTOQUE_PAUSA_LIMITE) if est_num >= 0 else (
             est_raw in ("A", "S", "R", "SIM", "TRUE", "DISPONIVEL", "DISPONÃVEL")
         )
@@ -465,11 +494,7 @@ def sincronizar():
 
                         novas_externas = []
                         if not ja_tem_foto and precisa_foto:
-                            novas_externas = gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos)
-                            url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
-                            if isinstance(url_img, str) and url_img.startswith("http"):
-                                if not any(e.get("link") == url_img for e in novas_externas):
-                                    novas_externas.append({"link": url_img})
+                            novas_externas = gerar_links_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
 
                         precisa_condicao = data_prod.get("condicao") != CONDICAO_PADRAO
 
@@ -477,11 +502,7 @@ def sincronizar():
                             trib = dict(data_prod.get("tributacao") or {})
                             trib["ncm"] = NCM_PADRAO
                             trib["origem"] = ORIGEM_PADRAO
-                            nome_formatado = formatar_titulo_com_quantidade(
-                                data_prod.get("nome"),
-                                item=item,
-                                unidade=data_prod.get("unidade") or "UN",
-                            )
+                            nome_formatado = data_prod.get("nome") or montar_nome_produto(item, sku)
                             payload_put = {
                                 "nome": nome_formatado,
                                 "codigo": data_prod.get("codigo"),
@@ -493,6 +514,10 @@ def sincronizar():
                                 "condicao": CONDICAO_PADRAO,
                                 "tributacao": trib,
                             }
+                            if data_prod.get("gtin"):
+                                payload_put["gtin"] = data_prod["gtin"]
+                            if data_prod.get("marca"):
+                                payload_put["marca"] = data_prod["marca"]
                             if novas_externas:
                                 payload_put["midia"] = {"imagens": {"externas": novas_externas}}
                             elif isinstance(data_prod.get("midia"), dict):
@@ -508,6 +533,7 @@ def sincronizar():
                                 if novas_externas:
                                     fotos_enviadas_bling.add(prod_id)
                                     atualizados_foto += 1
+                                aplicar_regras_brinquedo(session, prod_id, nome_formatado)
                             else:
                                 erros_loop += 1
                                 print(f"Aviso Bling PUT {sku}: {r_upd.status_code} {r_upd.text[:160]}", flush=True)
@@ -524,18 +550,9 @@ def sincronizar():
         if criados >= LIMITE_NOVOS_POR_RODADA or preco_custo <= 0:
             continue
 
-        externas = gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos)
-        url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
-        if isinstance(url_img, str) and url_img.startswith("http"):
-            if not any(e.get("link") == url_img for e in externas):
-                externas.append({"link": url_img})
-
-        nome_prod = formatar_titulo_com_quantidade(
-            item.get("descricao") or item.get("nome") or item.get("titulo") or f"Produto {sku}",
-            item=item,
-            unidade=item.get("unidade") or "UN",
-        )
-        descricao_curta = str(item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
+        externas = gerar_links_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
+        nome_prod = montar_nome_produto(item, sku)
+        descricao_curta = str(item.get("infAdicionais") or item.get("descricaoComplementar") or item.get("descricao") or nome_prod).strip()
         peso = parse_preco(item.get("pesoBruto") or item.get("pesoLiquido") or item.get("peso")) or 0.3
         if peso <= 0:
             peso = 0.3
@@ -550,6 +567,8 @@ def sincronizar():
             "unidade": "UN",
             "condicao": CONDICAO_PADRAO,
             "descricaoCurta": descricao_curta,
+            "gtin": str(item.get("codigoBarras") or "").strip(),
+            "marca": str(item.get("marca") or "").strip(),
             "pesoLiquido": peso,
             "pesoBruto": peso,
             "dimensoes": {
@@ -562,12 +581,9 @@ def sincronizar():
                 "ncm": NCM_PADRAO,
                 "origem": ORIGEM_PADRAO,
             },
-            "midia": {
-                "imagens": {
-                    "externas": externas,
-                }
-            },
         }
+        if externas:
+            payload_novo["midia"] = {"imagens": {"externas": externas}}
 
         try:
             r_cria = req_bling(session, "POST", f"{BLING_BASE}/produtos", json=payload_novo)
@@ -579,6 +595,9 @@ def sincronizar():
                     verificados_ncm.add(novo_id)
                     if externas:
                         fotos_enviadas_bling.add(novo_id)
+                        req_bling(session, "PUT", f"{BLING_BASE}/produtos/{novo_id}", json=payload_novo)
+                        time.sleep(0.25)
+                    aplicar_regras_brinquedo(session, novo_id, nome_prod)
                     criados += 1
                     if deposito_id:
                         payload_est = {
@@ -602,7 +621,8 @@ def sincronizar():
     salvar_json(CACHE_ESTOQUE_FILE, cache_estoque)
     salvar_json(ESTADO_NCM_FILE, sorted(verificados_ncm))
     salvar_json(FOTOS_BLING_FILE, sorted(fotos_enviadas_bling))
-    salvar_json(CACHE_FOTOS_INDEX, cache_fotos)
+    if SALVAR_FOTOS_NO_DISCO:
+        salvar_json(CACHE_FOTOS_INDEX, cache_fotos)
 
     print(
         f"RESUMO | Bling: {len(skus_no_bling)} | Novos: {criados} | FotosEnv: {atualizados_foto} | "
@@ -614,3 +634,10 @@ def sincronizar():
 
 if __name__ == "__main__":
     sincronizar()
+'''
+
+with open("sincronizar-v5.py", "w", encoding="utf-8") as f:
+    f.write(codigo)
+
+py_compile.compile("sincronizar-v5.py", doraise=True)
+print("OK: sincronizar-v5.py gerado e validado sem erros de sintaxe.")
