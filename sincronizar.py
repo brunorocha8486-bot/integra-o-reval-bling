@@ -27,13 +27,16 @@ CACHE_FOTOS_INDEX = os.path.join(CACHE_FOTOS_DIR, "index.json")
 
 NCM_PADRAO = "9503.00.99"
 ORIGEM_PADRAO = 0
+CONDICAO_PADRAO = 1  # 1 = Novo (0 = Nao especificado, 2 = Usado)
 SALDO_DISPONIVEL = 5
 ESTOQUE_PAUSA_LIMITE = 15
-LIMITE_NOVOS_POR_RODADA = 150
-LIMITE_PUT_POR_RODADA = 150
-LIMITE_FOTOS_EXISTENTES_POR_RODADA = int(os.environ.get("LIMITE_FOTOS_EXISTENTES_POR_RODADA", "150"))
-MAX_BUSCAS_FOTO_POR_RODADA = int(os.environ.get("MAX_BUSCAS_FOTO_POR_RODADA", "150"))
-MAX_SEGUNDOS_EXECUCAO = int(os.environ.get("MAX_SEGUNDOS_EXECUCAO", "1200"))
+
+# Limites enxutos para economizar minutos no GitHub Actions
+LIMITE_NOVOS_POR_RODADA = 50
+LIMITE_PUT_POR_RODADA = 50
+LIMITE_FOTOS_EXISTENTES_POR_RODADA = int(os.environ.get("LIMITE_FOTOS_EXISTENTES_POR_RODADA", "50"))
+MAX_BUSCAS_FOTO_POR_RODADA = int(os.environ.get("MAX_BUSCAS_FOTO_POR_RODADA", "50"))
+MAX_SEGUNDOS_EXECUCAO = int(os.environ.get("MAX_SEGUNDOS_EXECUCAO", "360"))
 
 
 def carregar_json(caminho, padrao):
@@ -468,7 +471,9 @@ def sincronizar():
                                 if not any(e.get("link") == url_img for e in novas_externas):
                                     novas_externas.append({"link": url_img})
 
-                        if precisa_ncm_preco or novas_externas:
+                        precisa_condicao = data_prod.get("condicao") != CONDICAO_PADRAO
+
+                        if precisa_ncm_preco or novas_externas or precisa_condicao:
                             trib = dict(data_prod.get("tributacao") or {})
                             trib["ncm"] = NCM_PADRAO
                             trib["origem"] = ORIGEM_PADRAO
@@ -485,6 +490,7 @@ def sincronizar():
                                 "situacao": "A" if estoque_seguro > 0 else "I",
                                 "formato": data_prod.get("formato", "S"),
                                 "unidade": data_prod.get("unidade") or "UN",
+                                "condicao": CONDICAO_PADRAO,
                                 "tributacao": trib,
                             }
                             if novas_externas:
@@ -542,6 +548,7 @@ def sincronizar():
             "situacao": "A",
             "formato": "S",
             "unidade": "UN",
+            "condicao": CONDICAO_PADRAO,
             "descricaoCurta": descricao_curta,
             "pesoLiquido": peso,
             "pesoBruto": peso,
