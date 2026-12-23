@@ -17,12 +17,11 @@ REVAL_PASS = os.environ.get("REVAL_PASS", "")
 BLING_CLIENT_ID = os.environ.get("BLING_CLIENT_ID", "")
 BLING_CLIENT_SECRET = os.environ.get("BLING_CLIENT_SECRET", "")
 BLING_AUTH_CODE = os.environ.get("BLING_AUTH_CODE", "")
-BLING_STORAGE_ENDPOINT = os.environ.get("BLING_STORAGE_ENDPOINT", "").strip()
 
 TOKEN_FILE = "bling_tokens.json"
 CACHE_ESTOQUE_FILE = "estoque_cache.json"
 ESTADO_NCM_FILE = "ncm_verificados.json"
-STORAGE_STATE_FILE = "bling_storage.json"
+FOTOS_BLING_FILE = "fotos_enviadas_bling.json"
 CACHE_FOTOS_DIR = "fotos"
 CACHE_FOTOS_INDEX = os.path.join(CACHE_FOTOS_DIR, "index.json")
 
@@ -32,9 +31,9 @@ SALDO_DISPONIVEL = 5
 ESTOQUE_PAUSA_LIMITE = 15
 LIMITE_NOVOS_POR_RODADA = 150
 LIMITE_PUT_POR_RODADA = 150
-MAX_BUSCAS_FOTO_POR_RODADA = int(os.environ.get("MAX_BUSCAS_FOTO_POR_RODADA", "80"))
+LIMITE_FOTOS_EXISTENTES_POR_RODADA = int(os.environ.get("LIMITE_FOTOS_EXISTENTES_POR_RODADA", "150"))
+MAX_BUSCAS_FOTO_POR_RODADA = int(os.environ.get("MAX_BUSCAS_FOTO_POR_RODADA", "150"))
 MAX_SEGUNDOS_EXECUCAO = int(os.environ.get("MAX_SEGUNDOS_EXECUCAO", "1200"))
-LIMITE_ARMAZENAMENTO_MB = float(os.environ.get("BLING_MAX_STORAGE_MB", "55.0"))
 
 
 def carregar_json(caminho, padrao):
@@ -212,7 +211,6 @@ def get_reval_products(reval_token):
 def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
-    bytes_novos = 0
     repo = os.getenv("GITHUB_REPOSITORY", "")
 
     chave_sku = f"sku_{sku}"
@@ -222,10 +220,10 @@ def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
             if os.path.exists(caminho) and repo:
                 externas.append({"link": f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"})
         if externas:
-            return externas, 0
+            return externas
 
     if contador_fotos["buscas"] >= MAX_BUSCAS_FOTO_POR_RODADA:
-        return externas, 0
+        return externas
 
     contador_fotos["buscas"] += 1
     try:
@@ -261,7 +259,6 @@ def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
                 caminho = os.path.join(CACHE_FOTOS_DIR, nome_arq)
                 with open(caminho, "wb") as f_img:
                     f_img.write(raw_bytes)
-                bytes_novos += len(raw_bytes)
                 nomes_salvos.append(nome_arq)
                 if repo:
                     externas.append({"link": f"https://raw.githubusercontent.com/{repo}/main/fotos/{nome_arq}"})
@@ -270,34 +267,13 @@ def gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos):
     except Exception as e:
         print("Erro foto:", sku, str(e)[:120], flush=True)
 
-    return externas, bytes_novos
+    return externas
 
 
-def obter_armazenamento_mb(session, estado_storage):
-    env_mb = os.environ.get("BLING_STORAGE_MB", "").strip()
-    if env_mb:
-        try:
-            val = float(env_mb)
-            estado_storage["origem_medicao"] = "env_override"
-            return val
-        except ValueError:
-            pass
-
-    if BLING_STORAGE_ENDPOINT:
-        try:
-            r = req_bling(session, "GET", BLING_STORAGE_ENDPOINT)
-            if r.status_code == 200:
-                payload = r.json() or {}
-                for chave in ("storage_mb", "used_mb", "armazenamento_mb"):
-                    if chave in payload:
-                        estado_storage["origem_medicao"] = "endpoint"
-                        return float(payload[chave])
-        except Exception:
-            pass
-
-    estado_storage.setdefault("origem_medicao", "estimativa_local")
-    estado_storage.setdefault("bytes_acumulados", 0)
-    return round(float(estado_storage["bytes_acumulados"]) / (1024 * 1024), 3)
+def produto_tem_midia(data_prod):
+    midia = data_prod.get("midia") or {}
+    imagens = midia.get("imagens") or {}
+    return bool(imagens.get("internas") or imagens.get("externas"))
 
 
 def get_bling_deposito_id(session):
@@ -336,16 +312,8 @@ def sincronizar():
 
     cache_estoque = carregar_json(CACHE_ESTOQUE_FILE, {})
     verificados_ncm = set(carregar_json(ESTADO_NCM_FILE, []))
+    fotos_enviadas_bling = set(carregar_json(FOTOS_BLING_FILE, []))
     cache_fotos = carregar_json(CACHE_FOTOS_INDEX, {})
-    estado_storage = carregar_json(STORAGE_STATE_FILE, {"bytes_acumulados": 0})
-
-    storage_mb = obter_armazenamento_mb(session, estado_storage)
-    bloqueio_novos_storage = storage_mb >= LIMITE_ARMAZENAMENTO_MB
-    if bloqueio_novos_storage:
-        print(
-            f"AVISO: Armazenamento em {storage_mb:.2f} MB (>= {LIMITE_ARMAZENAMENTO_MB:.2f} MB). Apenas estoque.",
-            flush=True,
-        )
 
     print("4. Listando produtos no Bling...", flush=True)
     skus_no_bling = {}
@@ -398,8 +366,8 @@ def sincronizar():
 
     atualizados = 0
     atualizados_preco = 0
+    atualizados_foto = 0
     criados = 0
-    ignorados_55mb = 0
     erros_loop = 0
     parou_por_tempo = False
     contador_fotos = {"buscas": 0}
@@ -415,7 +383,7 @@ def sincronizar():
         if i % 250 == 0 or i == total_reval:
             print(
                 f"Progresso {i}/{total_reval} ({time.monotonic() - inicio:.0f}s) | "
-                f"Novos:{criados} Est:{atualizados} Put:{atualizados_preco} 55MB:{ignorados_55mb} Err:{erros_loop}",
+                f"Novos:{criados} Est:{atualizados} Put:{atualizados_preco} Fotos:{atualizados_foto} Err:{erros_loop}",
                 flush=True,
             )
 
@@ -472,18 +440,35 @@ def sincronizar():
                     except Exception:
                         erros_loop += 1
 
-            if (
-                not bloqueio_novos_storage
-                and preco_venda > 0
+            precisa_ncm_preco = (
+                preco_venda > 0
                 and prod_id not in verificados_ncm
                 and atualizados_preco < LIMITE_PUT_POR_RODADA
-            ):
-                chave_preco = f"preco_{sku}"
-                if cache_estoque.get(chave_preco) != preco_venda:
-                    try:
-                        det = req_bling(session, "GET", f"{BLING_BASE}/produtos/{prod_id}")
-                        if det.status_code == 200:
-                            data_prod = (det.json() or {}).get("data") or {}
+                and cache_estoque.get(f"preco_{sku}") != preco_venda
+            )
+            precisa_foto = (
+                prod_id not in fotos_enviadas_bling
+                and atualizados_foto < LIMITE_FOTOS_EXISTENTES_POR_RODADA
+            )
+
+            if precisa_ncm_preco or precisa_foto:
+                try:
+                    det = req_bling(session, "GET", f"{BLING_BASE}/produtos/{prod_id}")
+                    if det.status_code == 200:
+                        data_prod = (det.json() or {}).get("data") or {}
+                        ja_tem_foto = produto_tem_midia(data_prod)
+                        if ja_tem_foto:
+                            fotos_enviadas_bling.add(prod_id)
+
+                        novas_externas = []
+                        if not ja_tem_foto and precisa_foto:
+                            novas_externas = gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos)
+                            url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
+                            if isinstance(url_img, str) and url_img.startswith("http"):
+                                if not any(e.get("link") == url_img for e in novas_externas):
+                                    novas_externas.append({"link": url_img})
+
+                        if precisa_ncm_preco or novas_externas:
                             trib = dict(data_prod.get("tributacao") or {})
                             trib["ncm"] = NCM_PADRAO
                             trib["origem"] = ORIGEM_PADRAO
@@ -495,25 +480,33 @@ def sincronizar():
                             payload_put = {
                                 "nome": nome_formatado,
                                 "codigo": data_prod.get("codigo"),
-                                "preco": preco_venda,
+                                "preco": preco_venda if preco_venda > 0 else data_prod.get("preco"),
                                 "tipo": data_prod.get("tipo", "P"),
                                 "situacao": "A" if estoque_seguro > 0 else "I",
                                 "formato": data_prod.get("formato", "S"),
                                 "unidade": data_prod.get("unidade") or "UN",
                                 "tributacao": trib,
                             }
-                            if isinstance(data_prod.get("midia"), dict):
+                            if novas_externas:
+                                payload_put["midia"] = {"imagens": {"externas": novas_externas}}
+                            elif isinstance(data_prod.get("midia"), dict):
                                 payload_put["midia"] = data_prod["midia"]
+
                             r_upd = req_bling(session, "PUT", f"{BLING_BASE}/produtos/{prod_id}", json=payload_put)
                             time.sleep(0.25)
                             if r_upd.status_code in (200, 201, 204):
-                                cache_estoque[chave_preco] = preco_venda
-                                verificados_ncm.add(prod_id)
-                                atualizados_preco += 1
+                                if precisa_ncm_preco:
+                                    cache_estoque[f"preco_{sku}"] = preco_venda
+                                    verificados_ncm.add(prod_id)
+                                    atualizados_preco += 1
+                                if novas_externas:
+                                    fotos_enviadas_bling.add(prod_id)
+                                    atualizados_foto += 1
                             else:
                                 erros_loop += 1
-                    except Exception:
-                        erros_loop += 1
+                                print(f"Aviso Bling PUT {sku}: {r_upd.status_code} {r_upd.text[:160]}", flush=True)
+                except Exception:
+                    erros_loop += 1
             continue
 
         if estoque_seguro <= 0:
@@ -522,14 +515,10 @@ def sincronizar():
                 stats["exemplo_pulado"] = sku
             continue
 
-        if bloqueio_novos_storage:
-            ignorados_55mb += 1
-            continue
-
         if criados >= LIMITE_NOVOS_POR_RODADA or preco_custo <= 0:
             continue
 
-        externas, bytes_fotos = gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos)
+        externas = gerar_links_fotos_reval(reval_token, sku, cache_fotos, contador_fotos)
         url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
         if isinstance(url_img, str) and url_img.startswith("http"):
             if not any(e.get("link") == url_img for e in externas):
@@ -573,12 +562,6 @@ def sincronizar():
             },
         }
 
-        delta_bytes = len(json.dumps(payload_novo, ensure_ascii=False).encode("utf-8")) + bytes_fotos
-        if ((estado_storage.get("bytes_acumulados", 0) + delta_bytes) / (1024 * 1024)) >= LIMITE_ARMAZENAMENTO_MB:
-            bloqueio_novos_storage = True
-            ignorados_55mb += 1
-            continue
-
         try:
             r_cria = req_bling(session, "POST", f"{BLING_BASE}/produtos", json=payload_novo)
             time.sleep(0.25)
@@ -587,8 +570,9 @@ def sincronizar():
                 if novo_id:
                     skus_no_bling[sku] = novo_id
                     verificados_ncm.add(novo_id)
+                    if externas:
+                        fotos_enviadas_bling.add(novo_id)
                     criados += 1
-                    estado_storage["bytes_acumulados"] = int(estado_storage.get("bytes_acumulados", 0)) + delta_bytes
                     if deposito_id:
                         payload_est = {
                             "produto": {"id": novo_id},
@@ -608,18 +592,15 @@ def sincronizar():
             erros_loop += 1
             print(f"Erro ao criar {sku}: {str(exc)[:120]}", flush=True)
 
-    storage_final_mb = obter_armazenamento_mb(session, estado_storage)
-    estado_storage["estimado_mb"] = round(storage_final_mb, 3)
-
     salvar_json(CACHE_ESTOQUE_FILE, cache_estoque)
     salvar_json(ESTADO_NCM_FILE, sorted(verificados_ncm))
+    salvar_json(FOTOS_BLING_FILE, sorted(fotos_enviadas_bling))
     salvar_json(CACHE_FOTOS_INDEX, cache_fotos)
-    salvar_json(STORAGE_STATE_FILE, estado_storage)
 
     print(
-        f"RESUMO | Bling: {len(skus_no_bling)} | Novos: {criados} | Ignorados(55MB): {ignorados_55mb} | "
+        f"RESUMO | Bling: {len(skus_no_bling)} | Novos: {criados} | FotosEnv: {atualizados_foto} | "
         f"Estoque: {atualizados} | Preco/NCM: {atualizados_preco} | SemEst: {stats['sem_estoque']} | "
-        f"Erros: {erros_loop} | ParouTempo: {parou_por_tempo} | Storage: {storage_final_mb:.2f}MB",
+        f"Erros: {erros_loop} | ParouTempo: {parou_por_tempo}",
         flush=True,
     )
 
