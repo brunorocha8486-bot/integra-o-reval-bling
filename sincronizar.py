@@ -55,6 +55,7 @@ SALVAR_FOTOS_NO_DISCO = os.environ.get("SALVAR_FOTOS_NO_DISCO", "1").strip() == 
 USAR_HASH_NO_NOME_FOTO = os.environ.get("USAR_HASH_NO_NOME_FOTO", "0").strip() == "1"
 MODO_FOTOS = os.environ.get("MODO_FOTOS", "0").strip() == "1"
 ATUALIZAR_NOME_EXISTENTES = os.environ.get("ATUALIZAR_NOME_EXISTENTES", "1").strip() == "1"
+MIN_FOTOS_PARA_CRIAR = int(os.environ.get("MIN_FOTOS_PARA_CRIAR", "2"))
 
 # Regras de brinquedos
 CATEGORIA_BRINQUEDO_ID = 14913921
@@ -490,7 +491,11 @@ def enviar_fotos_lote_bling(
             trib = dict(data_prod.get("tributacao") or {})
             trib["ncm"] = normalizar_ncm(item, trib.get("ncm"))
             trib["origem"] = ORIGEM_PADRAO
-            nome_formatado = montar_nome_produto(item, sku) if ATUALIZAR_NOME_EXISTENTES else (data_prod.get("nome") or montar_nome_produto(item, sku))
+            nome_formatado = (
+                montar_nome_produto(item, sku)
+                if ATUALIZAR_NOME_EXISTENTES
+                else (data_prod.get("nome") or montar_nome_produto(item, sku))
+            )
 
             payload_put = {
                 "nome": nome_formatado,
@@ -530,7 +535,7 @@ def sincronizar():
     inicio = time.monotonic()
     print(
         f"Iniciando | MODO_FOTOS={int(MODO_FOTOS)} | LIMITE_NOVOS={LIMITE_NOVOS_POR_RODADA} | "
-        f"AFILIADO={COMISSAO_AFILIADO_PCT*100:.1f}% | HASH_FOTO={int(USAR_HASH_NO_NOME_FOTO)}",
+        f"MIN_FOTOS={MIN_FOTOS_PARA_CRIAR} | AFILIADO={COMISSAO_AFILIADO_PCT*100:.1f}% | HASH_FOTO={int(USAR_HASH_NO_NOME_FOTO)}",
         flush=True,
     )
 
@@ -592,7 +597,7 @@ def sincronizar():
     erros_loop = 0
     parou_por_tempo = False
     contador_fotos = {"buscas": 0}
-    stats = {"ja_bling": 0, "sem_estoque": 0, "exemplo_pulado": ""}
+    stats = {"ja_bling": 0, "sem_estoque": 0, "poucas_fotos": 0, "exemplo_pulado": ""}
 
     if MODO_FOTOS:
         env_f, err_f = enviar_fotos_lote_bling(
@@ -648,7 +653,8 @@ def sincronizar():
             if i % 250 == 0 or i == total_reval:
                 print(
                     f"Progresso {i}/{total_reval} ({time.monotonic() - inicio:.0f}s) | "
-                    f"Novos:{criados} Est:{atualizados} Put:{atualizados_preco} Fotos:{atualizados_foto} Err:{erros_loop}",
+                    f"Novos:{criados} Est:{atualizados} Put:{atualizados_preco} Fotos:{atualizados_foto} "
+                    f"SemFoto:{stats['poucas_fotos']} Err:{erros_loop}",
                     flush=True,
                 )
 
@@ -768,6 +774,10 @@ def sincronizar():
                 continue
 
             externas, baixou_novo = baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
+            if len(externas) < MIN_FOTOS_PARA_CRIAR:
+                stats["poucas_fotos"] += 1
+                continue
+
             nome_prod = montar_nome_produto(item, sku)
             descricao_curta = str(
                 item.get("infAdicionais")
@@ -803,9 +813,8 @@ def sincronizar():
                     "ncm": normalizar_ncm(item),
                     "origem": ORIGEM_PADRAO,
                 },
+                "midia": montar_payload_midia(externas),
             }
-            if externas:
-                payload_novo["midia"] = montar_payload_midia(externas)
 
             try:
                 r_cria = req_bling(session, "POST", f"{BLING_BASE}/produtos", json=payload_novo)
@@ -816,8 +825,7 @@ def sincronizar():
                         skus_no_bling[sku] = novo_id
                         verificados_ncm.add(novo_id)
                         cache_estoque[f"nome_{sku}"] = nome_prod
-                        if externas:
-                            novos_com_foto_pendente.append((sku, novo_id, payload_novo, externas, baixou_novo))
+                        novos_com_foto_pendente.append((sku, novo_id, payload_novo, externas, baixou_novo))
                         aplicar_regras_brinquedo(session, novo_id, nome_prod)
                         criados += 1
                         if deposito_id:
@@ -883,7 +891,7 @@ def sincronizar():
     print(
         f"RESUMO | Bling: {len(skus_no_bling)} | Novos: {criados} | FotosEnv: {atualizados_foto} | "
         f"Estoque: {atualizados} | Preco/NCM: {atualizados_preco} | SemEst: {stats['sem_estoque']} | "
-        f"Erros: {erros_loop} | ParouTempo: {parou_por_tempo}",
+        f"PoucasFotos: {stats['poucas_fotos']} | Erros: {erros_loop} | ParouTempo: {parou_por_tempo}",
         flush=True,
     )
 
