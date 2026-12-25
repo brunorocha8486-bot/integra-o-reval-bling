@@ -61,9 +61,9 @@ MIN_FOTOS_PARA_CRIAR = int(os.environ.get("MIN_FOTOS_PARA_CRIAR", "2"))
 CATEGORIA_BRINQUEDO_ID = 14913921
 CAMPOS_CUSTOM_BRINQUEDO = [
     {"idCampoCustomizado": 14745414, "valor": 370432159},
-    {"idCampoCustomizado": 14745417, "valor": "Não se aplica"},
-    {"idCampoCustomizado": 14800000, "valor": "Não se aplica"},
-    {"idCampoCustomizado": 14800004, "valor": "Não se aplica"},
+    {"idCampoCustomizado": 14745417, "valor": "NÃ£o se aplica"},
+    {"idCampoCustomizado": 14800000, "valor": "NÃ£o se aplica"},
+    {"idCampoCustomizado": 14800004, "valor": "NÃ£o se aplica"},
 ]
 PALAVRAS_BRINQUEDO = [
     "JOGO", "BRINQUEDO", "BONECO", "PELUCIA", "MINIATURA", "ACTION FIGURE",
@@ -163,7 +163,7 @@ def extrair_qtd_embalagem(item, texto_referencia=""):
     padroes = [
         r"\bC/?\s*(\d{1,3})\s*(?:UN|UND|UNID|UNI|PCS|PC)\b",
         r"\b(?:PCT|PACOTE|PACK|KIT|CX|CAIXA|DISPLAY|DISP|CJ|CONJ|CARTELA|BLISTER)\s*(?:C/?|COM)?\s*(\d{1,3})\b",
-        r"\b(\d{1,3})\s*(?:UNIDADES|UNIDS|UNID\.?|UND\.?|PECAS|PEÇAS)\b",
+        r"\b(\d{1,3})\s*(?:UNIDADES|UNIDS|UNID\.?|UND\.?|PECAS|PEÃ‡AS)\b",
         r"(?<!\d/)\b(\d{1,3})\s*X\b(?!\s*\d)",
     ]
     for padrao in padroes:
