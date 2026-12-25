@@ -693,7 +693,7 @@ def sincronizar():
         novos_com_foto_pendente = []
 
         for i, item in enumerate(produtos_reval, start=1):
-            if time.monotonic() - inicio >= teto_loop_principal:
+        if time.monotonic() - inicio >= teto_loop_principal:
                 parou_por_tempo = True
                 print(f"AVISO: Tempo do ciclo principal atingido no item {i}/{total_reval}.", flush=True)
                 break
@@ -862,3 +862,88 @@ def sincronizar():
                     "ncm": normalizar_ncm(item),
                     "origem": ORIGEM_PADRAO,
                 },
+                "midia": montar_payload_midia(externas),
+            }
+
+            try:
+                r_cria = req_bling(session, "POST", f"{BLING_BASE}/produtos", json=payload_novo)
+                time.sleep(0.25)
+                if r_cria.status_code in (200, 201):
+                    novo_id = ((r_cria.json() or {}).get("data") or {}).get("id")
+                    if novo_id:
+                        skus_no_bling[sku] = novo_id
+                        verificados_ncm.add(novo_id)
+                        cache_estoque[f"nome_{sku}"] = nome_prod
+                        novos_com_foto_pendente.append((sku, novo_id, payload_novo, externas, baixou_novo))
+                        aplicar_regras_brinquedo(session, novo_id, nome_prod)
+                        criados += 1
+                        if deposito_id:
+                            payload_est = {
+                                "produto": {"id": novo_id},
+                                "deposito": {"id": deposito_id},
+                                "operacao": "B",
+                                "quantidade": estoque_seguro,
+                                "observacoes": f"Cadastro inicial Reval: {est_raw}",
+                            }
+                            r_est = req_bling(session, "POST", f"{BLING_BASE}/estoques", json=payload_est)
+                            time.sleep(0.25)
+                            if r_est.status_code in (200, 201):
+                                cache_estoque[sku] = estoque_seguro
+                else:
+                    erros_loop += 1
+                    print(f"Aviso Bling ao criar {sku}: {r_cria.status_code} {r_cria.text[:200]}", flush=True)
+            except Exception as exc:
+                erros_loop += 1
+                print(f"Erro ao criar {sku}: {str(exc)[:120]}", flush=True)
+
+        if novos_com_foto_pendente:
+            precisa_push = any(b for _, _, _, _, b in novos_com_foto_pendente)
+            push_ok = publicar_fotos_github() if precisa_push else True
+            if push_ok:
+                for sku, novo_id, payload_novo, externas, _ in novos_com_foto_pendente:
+                    payload_put = dict(payload_novo)
+                    payload_put["midia"] = montar_payload_midia(externas)
+                    try:
+                        r_f = req_bling(session, "PUT", f"{BLING_BASE}/produtos/{novo_id}", json=payload_put)
+                        time.sleep(0.25)
+                        if r_f.status_code in (200, 201, 204):
+                            fotos_enviadas_bling.add(novo_id)
+                            atualizados_foto += 1
+                        else:
+                            erros_loop += 1
+                    except Exception:
+                        erros_loop += 1
+
+        if ATUALIZAR_FOTOS_EXISTENTES_NO_MODO_NORMAL:
+            restante = max(15, MAX_SEGUNDOS_EXECUCAO - int(time.monotonic() - inicio))
+            janela_fotos = min(MAX_SEGUNDOS_FOTOS_EXISTENTES, restante)
+            env_f, err_f = enviar_fotos_lote_bling(
+                session=session,
+                reval_token=reval_token,
+                skus_no_bling=skus_no_bling,
+                mapa_reval=mapa_reval,
+                fotos_enviadas_bling=fotos_enviadas_bling,
+                cache_fotos=cache_fotos,
+                contador_fotos=contador_fotos,
+                limite_itens=LIMITE_FOTOS_NO_MODO_NORMAL,
+                max_segundos=janela_fotos,
+            )
+            atualizados_foto += env_f
+            erros_loop += err_f
+
+    salvar_json(CACHE_ESTOQUE_FILE, cache_estoque)
+    salvar_json(ESTADO_NCM_FILE, sorted(verificados_ncm))
+    salvar_json(FOTOS_BLING_FILE, sorted(fotos_enviadas_bling))
+    if SALVAR_FOTOS_NO_DISCO:
+        salvar_json(CACHE_FOTOS_INDEX, cache_fotos)
+
+    print(
+        f"RESUMO | Bling: {len(skus_no_bling)} | Novos: {criados} | FotosEnv: {atualizados_foto} | "
+        f"Estoque: {atualizados} | Preco/NCM: {atualizados_preco} | SemEst: {stats['sem_estoque']} | "
+        f"PoucasFotos: {stats['poucas_fotos']} | Erros: {erros_loop} | ParouTempo: {parou_por_tempo}",
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    sincronizar()
