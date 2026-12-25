@@ -32,7 +32,7 @@ jobs:
           BLING_AUTH_CODE: ${{ secrets.BLING_AUTH_CODE }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python sincronizar.py
-        - name: Executar sincronizacao Reval -> Bling
+      name: Executar sincronizacao Reval -> Bling
         env:
           REVAL_USER: ${{ secrets.REVAL_USER }}
           REVAL_PASS: ${{ secrets.REVAL_PASS }}
