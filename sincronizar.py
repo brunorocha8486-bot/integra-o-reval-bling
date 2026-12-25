@@ -693,7 +693,7 @@ def sincronizar():
         novos_com_foto_pendente = []
 
         for i, item in enumerate(produtos_reval, start=1):
-        if time.monotonic() - inicio >= teto_loop_principal:
+            if time.monotonic() - inicio >= teto_loop_principal:
                 parou_por_tempo = True
                 print(f"AVISO: Tempo do ciclo principal atingido no item {i}/{total_reval}.", flush=True)
                 break
