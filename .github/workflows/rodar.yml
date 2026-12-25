@@ -31,7 +31,7 @@ jobs:
           BLING_CLIENT_SECRET: ${{ secrets.BLING_CLIENT_SECRET }}
           BLING_AUTH_CODE: ${{ secrets.BLING_AUTH_CODE }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODO_FOTOS: "1"
+          MODO_FOTOS: "0"
           LIMITE_FOTOS_EXISTENTES_POR_RODADA: "100"
           ATUALIZAR_NOME_EXISTENTES: "1"
           MAX_SEGUNDOS_EXECUCAO: "360"
