@@ -1,0 +1,17 @@
+name: Testar Video SKU
+on:
+  workflow_dispatch:
+jobs:
+  gerar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Gerar video
+        run: python gerar_video_teste.py
+      - name: Salvar video para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-133172
+          path: video_133172.mp4
