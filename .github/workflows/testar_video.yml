@@ -9,9 +9,9 @@ jobs:
       - name: Instalar FFmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Gerar video
-        run: python gerar_video_teste.py
-      - name: Salvar video para download
+        run: python gerar_videos_lote.py
+      - name: Salvar ZIP para download
         uses: actions/upload-artifact@v4
         with:
-          name: video-133172
-          path: video_133172.mp4
+          name: lote-videos-shopee
+          path: lote_videos_shopee.zip
