@@ -32,8 +32,10 @@ TOKEN_FILE = "bling_tokens.json"
 CACHE_ESTOQUE_FILE = "estoque_cache.json"
 ESTADO_NCM_FILE = "ncm_verificados.json"
 FOTOS_BLING_FILE = "fotos_enviadas_bling.json"
+REVAL_SEM_FOTO_FILE = os.environ.get("REVAL_SEM_FOTO_FILE", "reval_sem_foto.json")
 SKUS_ALVO_FILE = os.environ.get("SKUS_ALVO_FILE", "skus_imagem_shopee.csv")
 MARCAS_POR_SKU_FILE = os.environ.get("MARCAS_POR_SKU_FILE", "marcas_por_sku.json")
+FOTOS_POR_SKU_FILE = os.environ.get("FOTOS_POR_SKU_FILE", "fotos_por_sku.json")
 CACHE_FOTOS_DIR = "fotos"
 CACHE_FOTOS_INDEX = os.path.join(CACHE_FOTOS_DIR, "index.json")
 
@@ -51,6 +53,8 @@ PREENCHER_MARCA = os.environ.get("PREENCHER_MARCA", "1").strip() == "1"
 PREENCHER_MARCA_FALLBACK = os.environ.get("PREENCHER_MARCA_FALLBACK", "0").strip() == "1"
 MARCA_PADRAO = os.environ.get("MARCA_PADRAO", "Generico").strip()
 SOBRESCREVER_MARCA_EXISTENTE = os.environ.get("SOBRESCREVER_MARCA_EXISTENTE", "0").strip() == "1"
+ATUALIZAR_MARCA_SEM_FOTO = os.environ.get("ATUALIZAR_MARCA_SEM_FOTO", "1").strip() == "1"
+RECHECK_404_DIAS = max(1, int(os.environ.get("RECHECK_404_DIAS", "7")))
 
 EMBALAGEM_FIXA = 1.50
 SEGURANCA_CPF = 3.00
@@ -146,6 +150,38 @@ def carregar_mapa_marcas(caminho):
                     marca = str(row[1] or "").strip()
                     if sku and marca and sku.lower() not in {"sku", "codigo", "cprod"}:
                         mapa[sku] = marca
+    except Exception:
+        pass
+    return mapa
+
+
+def carregar_mapa_fotos(caminho):
+    if not caminho or not os.path.exists(caminho):
+        return {}
+    mapa = {}
+    if caminho.lower().endswith(".json"):
+        dados = carregar_json(caminho, {})
+        if isinstance(dados, dict):
+            for k, v in dados.items():
+                sku = str(k or "").strip()
+                if not sku:
+                    continue
+                urls = v if isinstance(v, list) else [v]
+                limpos = [str(u).strip() for u in urls if str(u or "").strip().startswith("http")]
+                if limpos:
+                    mapa[sku] = limpos
+        return mapa
+    try:
+        with open(caminho, "r", encoding="utf-8-sig", newline="") as f:
+            amostra = f.read(2048)
+            f.seek(0)
+            delim = ";" if amostra.count(";") > amostra.count(",") else ","
+            for row in csv.reader(f, delimiter=delim):
+                if len(row) >= 2:
+                    sku = str(row[0] or "").strip()
+                    urls = [str(c).strip() for c in row[1:] if str(c or "").strip().startswith("http")]
+                    if sku and urls and sku.lower() not in {"sku", "codigo", "cprod"}:
+                        mapa[sku] = urls
     except Exception:
         pass
     return mapa
@@ -261,6 +297,22 @@ def contar_imagens_produto(data_prod):
     externas = imagens.get("externas") or []
     internas = imagens.get("internas") or []
     return max(len(urls), len(externas), len(internas))
+
+
+def extrair_urls_imagens_produto(data_prod):
+    midia = data_prod.get("midia") or {}
+    imagens = midia.get("imagens") or {}
+    urls = []
+    for item in (imagens.get("imagensURL") or []):
+        link = item.get("link") if isinstance(item, dict) else item
+        if isinstance(link, str) and link.startswith("http"):
+            urls.append(link)
+    for item in (imagens.get("externas") or []):
+        if isinstance(item, dict):
+            link = item.get("link") or item.get("url")
+            if isinstance(link, str) and link.startswith("http"):
+                urls.append(link)
+    return deduplicar_urls(urls, maximo=MAX_FOTOS_POR_ITEM)
 
 
 def aplicar_dimensoes_minimas_shopee(payload, data_prod=None):
@@ -576,14 +628,28 @@ def gerar_segunda_imagem_local(caminho_origem, caminho_destino, sku):
         return False
 
 
-def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
+def sku_em_cache_404(sem_foto_cache, sku, agora):
+    ts = sem_foto_cache.get(sku)
+    if not ts:
+        return False
+    return (agora - float(ts)) < (RECHECK_404_DIAS * 86400)
+
+
+def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos, sem_foto_cache=None, mapa_fotos=None):
     headers_rev = {"Authorization": f"Bearer {reval_token}", "Accept": "application/json"}
     externas = []
     baixou_novo = False
+    agora = time.time()
+    sem_foto_cache = sem_foto_cache if isinstance(sem_foto_cache, dict) else {}
 
     url_img = item.get("urlImagem") or item.get("imagem") or item.get("foto")
     if isinstance(url_img, str) and url_img.startswith("http"):
         externas.append({"link": url_img})
+
+    if mapa_fotos and sku in mapa_fotos:
+        for u in mapa_fotos[sku]:
+            if not any(e.get("link") == u for e in externas):
+                externas.append({"link": u})
 
     chave_sku = f"sku_{sku}"
     if cache_fotos.get(chave_sku):
@@ -603,7 +669,11 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
         if len(externas) >= MIN_FOTOS_UNICAS:
             return deduplicar_urls(externas), False
 
-    if contador_fotos["buscas"] < MAX_BUSCAS_FOTO_POR_RODADA:
+    if (
+        len(deduplicar_urls(externas)) < MIN_FOTOS_UNICAS
+        and contador_fotos["buscas"] < MAX_BUSCAS_FOTO_POR_RODADA
+        and not sku_em_cache_404(sem_foto_cache, sku, agora)
+    ):
         contador_fotos["buscas"] += 1
         try:
             r = requests.get(
@@ -613,10 +683,14 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
                 timeout=10,
                 verify=False,
             )
-            if r.status_code != 200 or not r.text.strip():
+            if r.status_code == 404:
+                sem_foto_cache[sku] = agora
+                if contador_fotos["buscas"] <= 10:
+                    print(f"DEBUG Reval foto {sku}: status=404 (cacheado por {RECHECK_404_DIAS}d)", flush=True)
+            elif r.status_code != 200 or not r.text.strip():
                 if contador_fotos["buscas"] <= 10:
                     print(f"DEBUG Reval foto {sku}: status={r.status_code} corpo={r.text[:140]}", flush=True)
-            if r.status_code == 200 and r.text.strip():
+            else:
                 dados = r.json()
                 if isinstance(dados, dict) and dados.get("arquivo"):
                     lista = [dados]
@@ -625,8 +699,12 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
                 else:
                     lista = dados.get("models") or dados.get("data") or []
 
-                if not lista and contador_fotos["buscas"] <= 10:
-                    print(f"DEBUG Reval foto {sku}: lista vazia (tipo={type(dados).__name__})", flush=True)
+                if not lista:
+                    sem_foto_cache[sku] = agora
+                    if contador_fotos["buscas"] <= 10:
+                        print(f"DEBUG Reval foto {sku}: lista vazia (tipo={type(dados).__name__})", flush=True)
+                else:
+                    sem_foto_cache.pop(sku, None)
 
                 nomes_salvos = list(cache_fotos.get(chave_sku) or [])
                 for idx, img in enumerate(lista[:MAX_FOTOS_POR_ITEM]):
@@ -721,12 +799,15 @@ def enviar_fotos_lote_bling(
     max_segundos,
     skus_prioritarios=None,
     mapa_marcas=None,
+    sem_foto_cache=None,
+    mapa_fotos=None,
 ):
     inicio_fase = time.monotonic()
     enviados = 0
     erros = 0
     pulados_ok = 0
     sem_foto_suf = 0
+    pulados_404 = 0
 
     ordenados = []
     vistos = set()
@@ -744,6 +825,7 @@ def enviar_fotos_lote_bling(
 
     fila_put = []
     baixou_alguma = False
+    agora = time.time()
 
     for sku, prod_id in candidatos:
         if len(fila_put) >= limite_itens:
@@ -765,27 +847,48 @@ def enviar_fotos_lote_bling(
                     print(f"Pulando {sku}: ja tem >= {MIN_FOTOS_UNICAS} imagens no Bling", flush=True)
                 continue
 
-            novas_externas, baixou_novo = baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
+            ja_404 = sku_em_cache_404(sem_foto_cache, sku, agora)
+            novas_externas, baixou_novo = baixar_fotos_reval(
+                reval_token, sku, item, cache_fotos, contador_fotos, sem_foto_cache, mapa_fotos
+            )
             if baixou_novo:
                 baixou_alguma = True
+
             if len(novas_externas) >= MIN_FOTOS_UNICAS:
-                fila_put.append((sku, prod_id, item, data_prod, novas_externas))
+                fila_put.append((sku, prod_id, item, data_prod, novas_externas, True))
+            elif ATUALIZAR_MARCA_SEM_FOTO and PREENCHER_MARCA:
+                urls_atuais = extrair_urls_imagens_produto(data_prod)
+                marca_atual = limpar_marca(data_prod.get("marca"))
+                nome_prev = montar_nome_produto(item, sku) if ATUALIZAR_NOME_EXISTENTES else (data_prod.get("nome") or "")
+                marca_alvo = resolver_marca_final(item, data_prod, nome_prev, mapa_marcas)
+                if marca_alvo and (marca_atual != marca_alvo or SOBRESCREVER_MARCA_EXISTENTE):
+                    fila_put.append((sku, prod_id, item, data_prod, urls_atuais, False))
+                else:
+                    sem_foto_suf += 1
+                    if ja_404:
+                        pulados_404 += 1
             else:
                 sem_foto_suf += 1
+                if ja_404:
+                    pulados_404 += 1
                 if sem_foto_suf <= 30:
                     print(f"Sem fotos suficientes para {sku}: encontrou {len(novas_externas)}", flush=True)
         except Exception as exc:
             erros += 1
             print(f"Erro preparar foto {sku}: {str(exc)[:120]}", flush=True)
 
-    print(f"Diagnostico fotos | PuladosOK:{pulados_ok} | SemFotoSuf:{sem_foto_suf} | FilaPUT:{len(fila_put)}", flush=True)
+    print(
+        f"Diagnostico fotos | PuladosOK:{pulados_ok} | SemFotoSuf:{sem_foto_suf} | "
+        f"Cache404:{pulados_404} | FilaPUT:{len(fila_put)}",
+        flush=True,
+    )
 
     if baixou_alguma:
         if not publicar_fotos_github():
             print("Aviso: push das novas fotos falhou; abortando PUT para nao enviar link quebrado.", flush=True)
             return 0, erros
 
-    for sku, prod_id, item, data_prod, novas_externas in fila_put:
+    for sku, prod_id, item, data_prod, novas_externas, tem_fotos_suficientes in fila_put:
         if time.monotonic() - inicio_fase >= max_segundos:
             print(f"Aviso: janela de fotos ({max_segundos}s) atingida; continua na proxima rodada.", flush=True)
             break
@@ -820,8 +923,12 @@ def enviar_fotos_lote_bling(
                     item, data_prod, sku, nome_formatado, ncm_norm, marca_final=marca_final
                 ),
                 "tributacao": trib_atual,
-                "midia": midia_payload,
             }
+            if qtd_midia > 0:
+                payload_put["midia"] = midia_payload
+            elif isinstance(data_prod.get("midia"), dict):
+                payload_put["midia"] = data_prod["midia"]
+
             cat_id = (data_prod.get("categoria") or {}).get("id")
             if cat_id:
                 payload_put["categoria"] = {"id": cat_id}
@@ -835,11 +942,15 @@ def enviar_fotos_lote_bling(
             r_upd = req_bling(session, "PUT", f"{BLING_BASE}/produtos/{prod_id}", json=payload_put)
             time.sleep(0.20)
             if r_upd.status_code in (200, 201, 204):
-                if qtd_midia >= MIN_FOTOS_UNICAS:
+                if tem_fotos_suficientes and qtd_midia >= MIN_FOTOS_UNICAS:
                     fotos_enviadas_bling.add(prod_id)
-                enviados += 1
+                    enviados += 1
                 aplicar_regras_brinquedo(session, prod_id, nome_formatado)
-                print(f"Foto/marca SKU {sku} (id {prod_id}): {qtd_midia} img(s) | marca={marca_final or '-'}", flush=True)
+                print(
+                    f"{'Foto/marca' if tem_fotos_suficientes else 'Marca'} SKU {sku} "
+                    f"(id {prod_id}): {qtd_midia} img(s) | marca={marca_final or '-'}",
+                    flush=True,
+                )
             else:
                 erros += 1
                 print(f"Aviso Bling PUT foto {sku}: {r_upd.status_code} {r_upd.text[:160]}", flush=True)
@@ -854,11 +965,13 @@ def sincronizar():
     inicio = time.monotonic()
     skus_prioritarios = carregar_skus_alvo(SKUS_ALVO_FILE)
     mapa_marcas = carregar_mapa_marcas(MARCAS_POR_SKU_FILE)
+    mapa_fotos = carregar_mapa_fotos(FOTOS_POR_SKU_FILE)
     print(
         f"Iniciando (SOMENTE ATUALIZAR EXISTENTES; NOVOS={int(CADASTRO_NOVOS_HABILITADO)}) | "
         f"MODO_FOTOS={int(MODO_FOTOS)} | MIN_FOTOS_UNICAS={MIN_FOTOS_UNICAS} | "
         f"LIMITE_PUT={LIMITE_PUT_POR_RODADA} | LIMITE_FOTOS={LIMITE_FOTOS_EXISTENTES_POR_RODADA} | "
-        f"ALVOS={len(skus_prioritarios)} | MARCAS_MAP={len(mapa_marcas)} | PIL={int(PIL_DISPONIVEL)}",
+        f"ALVOS={len(skus_prioritarios)} | MARCAS_MAP={len(mapa_marcas)} | FOTOS_MAP={len(mapa_fotos)} | "
+        f"PIL={int(PIL_DISPONIVEL)}",
         flush=True,
     )
 
@@ -886,6 +999,9 @@ def sincronizar():
     cache_estoque = carregar_json(CACHE_ESTOQUE_FILE, {})
     verificados_ncm = set(carregar_json(ESTADO_NCM_FILE, []))
     fotos_enviadas_bling = set(carregar_json(FOTOS_BLING_FILE, []))
+    sem_foto_cache = carregar_json(REVAL_SEM_FOTO_FILE, {})
+    if not isinstance(sem_foto_cache, dict):
+        sem_foto_cache = {}
     cache_fotos = carregar_json(CACHE_FOTOS_INDEX, {})
 
     print("4. Listando produtos no Bling...", flush=True)
@@ -934,6 +1050,8 @@ def sincronizar():
             max_segundos=MAX_SEGUNDOS_EXECUCAO,
             skus_prioritarios=skus_prioritarios,
             mapa_marcas=mapa_marcas,
+            sem_foto_cache=sem_foto_cache,
+            mapa_fotos=mapa_fotos,
         )
         atualizados_foto += env_f
         erros_loop += err_f
@@ -1121,6 +1239,8 @@ def sincronizar():
                 max_segundos=janela_fotos,
                 skus_prioritarios=skus_prioritarios,
                 mapa_marcas=mapa_marcas,
+                sem_foto_cache=sem_foto_cache,
+                mapa_fotos=mapa_fotos,
             )
             atualizados_foto += env_f
             erros_loop += err_f
@@ -1128,6 +1248,7 @@ def sincronizar():
     salvar_json(CACHE_ESTOQUE_FILE, cache_estoque)
     salvar_json(ESTADO_NCM_FILE, sorted(verificados_ncm))
     salvar_json(FOTOS_BLING_FILE, sorted(fotos_enviadas_bling))
+    salvar_json(REVAL_SEM_FOTO_FILE, sem_foto_cache)
     if SALVAR_FOTOS_NO_DISCO:
         salvar_json(CACHE_FOTOS_INDEX, cache_fotos)
 
