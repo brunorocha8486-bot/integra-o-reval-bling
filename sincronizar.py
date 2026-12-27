@@ -571,18 +571,30 @@ def get_bling_token():
 
 
 def get_reval_token():
-    r = requests.get(
-        f"{REVAL_BASE}/get-token",
-        params={"username": REVAL_USER, "password": REVAL_PASS},
-        verify=False,
-        timeout=30,
-    )
-    if r.status_code != 200:
-        raise Exception(f"Erro ao autenticar na Reval: {r.text}")
-    data = r.json()
-    if isinstance(data, str):
-        return data
-    return data.get("token") or data.get("access_token") or str(data)
+    ultimo_erro = None
+    for tentativa in range(1, 4):
+        try:
+            r = requests.get(
+                f"{REVAL_BASE}/get-token",
+                params={"username": REVAL_USER, "password": REVAL_PASS},
+                verify=False,
+                timeout=60,
+            )
+            if r.status_code != 200:
+                raise Exception(f"Erro ao autenticar na Reval: {r.text}")
+            data = r.json()
+            if isinstance(data, str):
+                return data
+            return data.get("token") or data.get("access_token") or str(data)
+        except Exception as exc:
+            ultimo_erro = exc
+            if tentativa < 3:
+                print(
+                    f"Aviso: falha ao autenticar na Reval (tentativa {tentativa}/3): {str(exc)[:120]}. Tentando novamente...",
+                    flush=True,
+                )
+                time.sleep(5 * tentativa)
+    raise ultimo_erro
 
 
 def get_reval_products(reval_token):
