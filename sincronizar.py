@@ -12,7 +12,7 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 try:
-    from PIL import Image, ImageDraw, ImageOps
+    from PIL import Image, ImageDraw, ImageFilter, ImageOps
     PIL_DISPONIVEL = True
 except Exception:
     PIL_DISPONIVEL = False
@@ -42,15 +42,16 @@ CACHE_FOTOS_INDEX = os.path.join(CACHE_FOTOS_DIR, "index.json")
 # Trava de seguranca: NAO cadastra produtos novos por enquanto
 CADASTRO_NOVOS_HABILITADO = False
 
-# Regras fiscais, marca, estoque de seguranca e afiliados
+# Regras fiscais, marca, peso, estoque de seguranca e afiliados
 NCM_PADRAO = "9503.00.99"
 ORIGEM_PADRAO = 0
 CONDICAO_PADRAO = 1
 SALDO_DISPONIVEL = 5
 ESTOQUE_PAUSA_LIMITE = 15
+PESO_PADRAO_KG = max(0.01, float(os.environ.get("PESO_PADRAO_KG", "0.2")))
 
 PREENCHER_MARCA = os.environ.get("PREENCHER_MARCA", "1").strip() == "1"
-PREENCHER_MARCA_FALLBACK = os.environ.get("PREENCHER_MARCA_FALLBACK", "0").strip() == "1"
+PREENCHER_MARCA_FALLBACK = os.environ.get("PREENCHER_MARCA_FALLBACK", "1").strip() == "1"
 MARCA_PADRAO = os.environ.get("MARCA_PADRAO", "Generico").strip()
 SOBRESCREVER_MARCA_EXISTENTE = os.environ.get("SOBRESCREVER_MARCA_EXISTENTE", "0").strip() == "1"
 ATUALIZAR_MARCA_SEM_FOTO = os.environ.get("ATUALIZAR_MARCA_SEM_FOTO", "1").strip() == "1"
@@ -78,7 +79,7 @@ USAR_HASH_NO_NOME_FOTO = os.environ.get("USAR_HASH_NO_NOME_FOTO", "0").strip() =
 MODO_FOTOS = os.environ.get("MODO_FOTOS", "0").strip() == "1"
 ATUALIZAR_NOME_EXISTENTES = os.environ.get("ATUALIZAR_NOME_EXISTENTES", "1").strip() == "1"
 FORCAR_ATUALIZAR_ESPEC = os.environ.get("FORCAR_ATUALIZAR_ESPEC", "0").strip() == "1"
-MIN_FOTOS_UNICAS = max(2, int(os.environ.get("MIN_FOTOS_UNICAS", "2")))
+MIN_FOTOS_UNICAS = max(2, int(os.environ.get("MIN_FOTOS_UNICAS", "3")))
 MAX_FOTOS_POR_ITEM = max(MIN_FOTOS_UNICAS, min(6, int(os.environ.get("MAX_FOTOS_POR_ITEM", "4"))))
 GERAR_SEGUNDA_FOTO_LOCAL = os.environ.get("GERAR_SEGUNDA_FOTO_LOCAL", "1").strip() == "1"
 
@@ -249,6 +250,63 @@ def resolver_marca_final(item, data_prod, nome_formatado, mapa_marcas=None):
     return marca_extraida or marca_atual
 
 
+def parse_preco(valor):
+    if valor is None:
+        return 0.0
+    if isinstance(valor, (int, float)):
+        return float(valor)
+    txt = str(valor).replace("R$", "").replace("kg", "").replace("KG", "").replace("g", "").replace("G", "")
+    txt = txt.replace(".", "").replace(",", ".").strip()
+    try:
+        return float(txt)
+    except Exception:
+        return 0.0
+
+
+def parse_peso_kg(valor, forcar_gramas=False):
+    if valor is None or str(valor).strip() == "":
+        return 0.0
+    if isinstance(valor, (int, float)):
+        num = float(valor)
+    else:
+        txt = str(valor).strip().lower()
+        if "grama" in txt or re.search(r"\b\d+(?:[.,]\d+)?\s*g\b", txt):
+            forcar_gramas = True
+        num = parse_preco(txt)
+    if num <= 0:
+        return 0.0
+    if forcar_gramas or num > 50.0:
+        num = num / 1000.0
+    return round(num, 3)
+
+
+def resolver_peso_final(item, data_prod=None):
+    item = item or {}
+    data_prod = data_prod or {}
+
+    peso_atual_liq = float(data_prod.get("pesoLiquido") or 0)
+    peso_atual_bruto = float(data_prod.get("pesoBruto") or 0)
+
+    peso_reval = 0.0
+    for chave in ("pesoBruto", "pesoLiquido", "peso", "pesoKg", "pesoUnitario"):
+        val = parse_peso_kg(item.get(chave), forcar_gramas=False)
+        if val > 0:
+            peso_reval = val
+            break
+    if peso_reval <= 0:
+        for chave in ("pesoGramas", "pesoGr", "gramas"):
+            val = parse_peso_kg(item.get(chave), forcar_gramas=True)
+            if val > 0:
+                peso_reval = val
+                break
+
+    peso_liq = peso_atual_liq if peso_atual_liq > 0 else (peso_reval if peso_reval > 0 else PESO_PADRAO_KG)
+    peso_bruto = peso_atual_bruto if peso_atual_bruto > 0 else (peso_reval if peso_reval > 0 else peso_liq)
+    if peso_bruto < peso_liq:
+        peso_bruto = peso_liq
+    return round(peso_liq, 3), round(peso_bruto, 3)
+
+
 def carregar_skus_alvo(caminho):
     if not caminho or not os.path.exists(caminho):
         return []
@@ -315,35 +373,22 @@ def extrair_urls_imagens_produto(data_prod):
     return deduplicar_urls(urls, maximo=MAX_FOTOS_POR_ITEM)
 
 
-def aplicar_dimensoes_minimas_shopee(payload, data_prod=None):
+def aplicar_dimensoes_minimas_shopee(payload, item=None, data_prod=None):
     origem = data_prod or {}
-    peso_liq = float(origem.get("pesoLiquido") or 0)
-    peso_bruto = float(origem.get("pesoBruto") or 0)
+    peso_liq, peso_bruto = resolver_peso_final(item, origem)
     dim = dict(origem.get("dimensoes") or {})
     largura = float(dim.get("largura") or 0)
     altura = float(dim.get("altura") or 0)
     profundidade = float(dim.get("profundidade") or 0)
 
-    payload["pesoLiquido"] = peso_liq if peso_liq > 0 else 0.2
-    payload["pesoBruto"] = peso_bruto if peso_bruto > 0 else 0.2
+    payload["pesoLiquido"] = peso_liq
+    payload["pesoBruto"] = peso_bruto
     payload["dimensoes"] = {
         "largura": largura if largura >= 1 else 10,
         "altura": altura if altura >= 1 else 2,
         "profundidade": profundidade if profundidade >= 1 else 15,
         "unidadeMedida": 1,
     }
-
-
-def parse_preco(valor):
-    if valor is None:
-        return 0.0
-    if isinstance(valor, (int, float)):
-        return float(valor)
-    txt = str(valor).replace("R$", "").replace(".", "").replace(",", ".").strip()
-    try:
-        return float(txt)
-    except Exception:
-        return 0.0
 
 
 def calcular_preco_venda(preco_custo):
@@ -429,7 +474,7 @@ def montar_descricao_especificacoes(item, data_prod, sku, nome_prod, ncm_norm, m
     material = str(item.get("material") or item.get("composicao") or "").strip()
     qtd_emb = extrair_qtd_embalagem(item, f"{nome_prod} {base}")
 
-    peso_kg = float(data_prod.get("pesoBruto") or data_prod.get("pesoLiquido") or 0.2)
+    peso_kg, _ = resolver_peso_final(item, data_prod)
     dim = dict(data_prod.get("dimensoes") or {})
     larg = float(dim.get("largura") or 10)
     alt = float(dim.get("altura") or 2)
@@ -586,7 +631,7 @@ def publicar_fotos_github():
 def fotos_em_disco_para_sku(sku, repo):
     if not os.path.isdir(CACHE_FOTOS_DIR):
         return []
-    padrao = re.compile(rf"^{re.escape(str(sku))}_\d+(_[0-9a-fA-F]+)?\.jpg$")
+    padrao = re.compile(rf"^{re.escape(str(sku))}_\d+(?:_[A-Za-z0-9]+)?\.jpg$")
     externas = []
     for nome_arq in sorted(os.listdir(CACHE_FOTOS_DIR)):
         if padrao.match(nome_arq) and repo:
@@ -596,36 +641,98 @@ def fotos_em_disco_para_sku(sku, repo):
     return externas[:MAX_FOTOS_POR_ITEM]
 
 
-def gerar_segunda_imagem_local(caminho_origem, caminho_destino, sku):
-    if os.path.exists(caminho_destino):
-        return True
+def _fundo_gradiente(tamanho, cor_topo, cor_baixo):
+    w, h = tamanho
+    base = Image.new("RGB", (w, h), cor_topo)
+    draw = ImageDraw.Draw(base)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        r = int(cor_topo[0] * (1 - t) + cor_baixo[0] * t)
+        g = int(cor_topo[1] * (1 - t) + cor_baixo[1] * t)
+        b = int(cor_topo[2] * (1 - t) + cor_baixo[2] * t)
+        draw.line([(0, y), (w, y)], fill=(r, g, b))
+    return base
+
+
+def _remover_fundo_claro_aproximado(img_rgb, limiar=242):
+    rgba = img_rgb.convert("RGBA")
+    px = rgba.getdata()
+    novo = []
+    for r, g, b, _ in px:
+        if r >= limiar and g >= limiar and b >= limiar:
+            novo.append((r, g, b, 0))
+        else:
+            novo.append((r, g, b, 255))
+    rgba.putdata(novo)
+    return rgba
+
+
+def gerar_variacoes_imagem_local(caminho_origem, sku, nomes_existentes, alvo_total=3):
+    if not os.path.exists(caminho_origem):
+        return []
+
+    gerados = []
+    nomes_set = set(nomes_existentes or [])
+
     if PIL_DISPONIVEL:
         try:
             with Image.open(caminho_origem) as img:
-                rgb = ImageOps.exif_transpose(img).convert("RGB")
-                w, h = rgb.size
-                cw, ch = max(1, int(w * 0.84)), max(1, int(h * 0.84))
-                left = (w - cw) // 2
-                top = (h - ch) // 2
-                recorte = rgb.crop((left, top, left + cw, top + ch))
-                canvas = Image.new("RGB", (1000, 1000), (255, 255, 255))
-                recorte.thumbnail((880, 880))
-                ox = (1000 - recorte.width) // 2
-                oy = (1000 - recorte.height) // 2
-                canvas.paste(recorte, (ox, oy))
+                base = ImageOps.exif_transpose(img).convert("RGB")
+
+            nome_v2 = f"{sku}_1_ang.jpg"
+            path_v2 = os.path.join(CACHE_FOTOS_DIR, nome_v2)
+            if nome_v2 not in nomes_set or not os.path.exists(path_v2):
+                w, h = base.size
+                cw, ch = max(1, int(w * 0.86)), max(1, int(h * 0.86))
+                left = max(0, min(w - cw, int((w - cw) * 0.35)))
+                top = max(0, min(h - ch, int((h - ch) * 0.50)))
+                rec = base.crop((left, top, left + cw, top + ch)).rotate(-4, resample=Image.BICUBIC, expand=True)
+                canvas = _fundo_gradiente((1000, 1000), (248, 250, 252), (226, 232, 240))
+                rec.thumbnail((840, 840), Image.Resampling.LANCZOS)
+                ox = (1000 - rec.width) // 2 - 25
+                oy = (1000 - rec.height) // 2
+                canvas.paste(rec, (ox, oy))
                 draw = ImageDraw.Draw(canvas)
-                draw.rectangle([24, 940, 260, 976], fill=(242, 244, 248))
-                draw.text((36, 950), f"SKU {sku}", fill=(60, 60, 60))
-                canvas.save(caminho_destino, format="JPEG", quality=88)
-                return True
-        except Exception:
-            pass
+                draw.rounded_rectangle([32, 928, 230, 968], radius=8, fill=(30, 41, 59))
+                draw.text((48, 941), f"SKU {sku}", fill=(255, 255, 255))
+                canvas.save(path_v2, format="JPEG", quality=88, optimize=True)
+            gerados.append(nome_v2)
+
+            if alvo_total >= 3:
+                nome_v3 = f"{sku}_2_fundo.jpg"
+                path_v3 = os.path.join(CACHE_FOTOS_DIR, nome_v3)
+                if nome_v3 not in nomes_set or not os.path.exists(path_v3):
+                    bg = base.resize((1000, 1000), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(radius=28))
+                    veio = Image.new("RGBA", (1000, 1000), (255, 255, 255, 165))
+                    canvas = Image.alpha_composite(bg.convert("RGBA"), veio).convert("RGB")
+
+                    recorte_rgba = _remover_fundo_claro_aproximado(base)
+                    recorte_rgba.thumbnail((820, 820), Image.Resampling.LANCZOS)
+                    sombra = Image.new("RGBA", recorte_rgba.size, (15, 23, 42, 0))
+                    alpha = recorte_rgba.split()[3].filter(ImageFilter.GaussianBlur(10))
+                    sombra.putalpha(alpha)
+
+                    canvas_rgba = canvas.convert("RGBA")
+                    ox = (1000 - recorte_rgba.width) // 2 + 25
+                    oy = (1000 - recorte_rgba.height) // 2
+                    canvas_rgba.paste(sombra, (ox + 10, oy + 14), sombra)
+                    canvas_rgba.paste(recorte_rgba, (ox, oy), recorte_rgba)
+                    canvas_rgba.convert("RGB").save(path_v3, format="JPEG", quality=88, optimize=True)
+                gerados.append(nome_v3)
+            return gerados
+        except Exception as exc:
+            print(f"Aviso variacao local {sku}: {str(exc)[:120]}", flush=True)
+
+    nome_fallback = f"{sku}_1_det.jpg"
+    path_fallback = os.path.join(CACHE_FOTOS_DIR, nome_fallback)
     try:
-        with open(caminho_origem, "rb") as f_src, open(caminho_destino, "wb") as f_dst:
-            f_dst.write(f_src.read())
-        return True
+        if not os.path.exists(path_fallback):
+            with open(caminho_origem, "rb") as f_src, open(path_fallback, "wb") as f_dst:
+                f_dst.write(f_src.read())
+        gerados.append(nome_fallback)
     except Exception:
-        return False
+        pass
+    return gerados
 
 
 def sku_em_cache_404(sem_foto_cache, sku, agora):
@@ -744,18 +851,30 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos, sem_
             (n for n in nomes_atuais if os.path.exists(os.path.join(CACHE_FOTOS_DIR, n))),
             None,
         )
+        if not base_arq and os.path.isdir(CACHE_FOTOS_DIR):
+            base_arq = next(
+                (n for n in sorted(os.listdir(CACHE_FOTOS_DIR)) if n.startswith(f"{sku}_") and n.endswith(".jpg")),
+                None,
+            )
         if base_arq:
-            nome_extra = f"{sku}_1_det.jpg"
-            caminho_extra = os.path.join(CACHE_FOTOS_DIR, nome_extra)
-            if gerar_segunda_imagem_local(os.path.join(CACHE_FOTOS_DIR, base_arq), caminho_extra, sku):
+            alvo_geracao = min(MAX_FOTOS_POR_ITEM, max(MIN_FOTOS_UNICAS, 3))
+            extras = gerar_variacoes_imagem_local(
+                os.path.join(CACHE_FOTOS_DIR, base_arq),
+                sku,
+                nomes_atuais,
+                alvo_total=alvo_geracao,
+            )
+            for nome_extra in extras:
+                caminho_extra = os.path.join(CACHE_FOTOS_DIR, nome_extra)
                 if os.path.exists(caminho_extra):
                     if nome_extra not in nomes_atuais:
                         nomes_atuais.append(nome_extra)
                         baixou_novo = True
-                    cache_fotos[chave_sku] = nomes_atuais
                     link_extra = f"https://raw.githubusercontent.com/{GITHUB_REPOSITORY}/main/fotos/{nome_extra}"
                     if not any(x.get("link") == link_extra for x in externas):
                         externas.append({"link": link_extra})
+            if nomes_atuais:
+                cache_fotos[chave_sku] = nomes_atuais
 
     return deduplicar_urls(externas), baixou_novo
 
@@ -861,7 +980,12 @@ def enviar_fotos_lote_bling(
                 marca_atual = limpar_marca(data_prod.get("marca"))
                 nome_prev = montar_nome_produto(item, sku) if ATUALIZAR_NOME_EXISTENTES else (data_prod.get("nome") or "")
                 marca_alvo = resolver_marca_final(item, data_prod, nome_prev, mapa_marcas)
-                if marca_alvo and (marca_atual != marca_alvo or SOBRESCREVER_MARCA_EXISTENTE):
+                peso_liq, peso_bruto = resolver_peso_final(item, data_prod)
+                peso_mudou = (
+                    abs(float(data_prod.get("pesoLiquido") or 0) - peso_liq) > 0.001
+                    or abs(float(data_prod.get("pesoBruto") or 0) - peso_bruto) > 0.001
+                )
+                if (marca_alvo and (marca_atual != marca_alvo or SOBRESCREVER_MARCA_EXISTENTE)) or peso_mudou:
                     fila_put.append((sku, prod_id, item, data_prod, urls_atuais, False))
                 else:
                     sem_foto_suf += 1
@@ -937,7 +1061,7 @@ def enviar_fotos_lote_bling(
                 payload_put["gtin"] = gtin_val
             if marca_final:
                 payload_put["marca"] = marca_final
-            aplicar_dimensoes_minimas_shopee(payload_put, data_prod)
+            aplicar_dimensoes_minimas_shopee(payload_put, item=item, data_prod=data_prod)
 
             r_upd = req_bling(session, "PUT", f"{BLING_BASE}/produtos/{prod_id}", json=payload_put)
             time.sleep(0.20)
@@ -947,8 +1071,8 @@ def enviar_fotos_lote_bling(
                     enviados += 1
                 aplicar_regras_brinquedo(session, prod_id, nome_formatado)
                 print(
-                    f"{'Foto/marca' if tem_fotos_suficientes else 'Marca'} SKU {sku} "
-                    f"(id {prod_id}): {qtd_midia} img(s) | marca={marca_final or '-'}",
+                    f"{'Foto/marca' if tem_fotos_suficientes else 'Marca/peso'} SKU {sku} "
+                    f"(id {prod_id}): {qtd_midia} img(s) | marca={marca_final or '-'} | peso={payload_put['pesoBruto']}kg",
                     flush=True,
                 )
             else:
@@ -971,7 +1095,7 @@ def sincronizar():
         f"MODO_FOTOS={int(MODO_FOTOS)} | MIN_FOTOS_UNICAS={MIN_FOTOS_UNICAS} | "
         f"LIMITE_PUT={LIMITE_PUT_POR_RODADA} | LIMITE_FOTOS={LIMITE_FOTOS_EXISTENTES_POR_RODADA} | "
         f"ALVOS={len(skus_prioritarios)} | MARCAS_MAP={len(mapa_marcas)} | FOTOS_MAP={len(mapa_fotos)} | "
-        f"PIL={int(PIL_DISPONIVEL)}",
+        f"PIL={int(PIL_DISPONIVEL)} | PESO_PADRAO={PESO_PADRAO_KG}kg",
         flush=True,
     )
 
@@ -1157,7 +1281,7 @@ def sincronizar():
                         erros_loop += 1
 
             nome_alvo = montar_nome_produto(item, sku)
-            chave_espec = f"espec_v1_{sku}"
+            chave_espec = f"espec_v2_{sku}"
             ja_verificado = (prod_id in verificados_ncm) and (cache_estoque.get(chave_espec) == 1)
 
             precisa_put = (
@@ -1207,7 +1331,7 @@ def sincronizar():
                             payload_put["marca"] = marca_final
                         if isinstance(data_prod.get("midia"), dict):
                             payload_put["midia"] = data_prod["midia"]
-                        aplicar_dimensoes_minimas_shopee(payload_put, data_prod)
+                        aplicar_dimensoes_minimas_shopee(payload_put, item=item, data_prod=data_prod)
 
                         r_upd = req_bling(session, "PUT", f"{BLING_BASE}/produtos/{prod_id}", json=payload_put)
                         time.sleep(0.20)
