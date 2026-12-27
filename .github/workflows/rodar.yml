@@ -16,7 +16,7 @@ on:
       max_segundos:
         description: 'Tempo maximo do script em segundos'
         required: false
-        default: '2400'
+        default: '1900'
 
 permissions:
   contents: write
