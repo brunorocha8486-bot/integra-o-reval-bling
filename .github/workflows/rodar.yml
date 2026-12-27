@@ -4,6 +4,19 @@ on:
   schedule:
     - cron: '0 * * * *'
   workflow_dispatch:
+    inputs:
+      modo_fotos:
+        description: '1 para focar apenas em fotos/marca, 0 para modo normal'
+        required: false
+        default: '0'
+      limite_put:
+        description: 'Limite de PUT por rodada'
+        required: false
+        default: '600'
+      max_segundos:
+        description: 'Tempo maximo do script em segundos'
+        required: false
+        default: '2400'
 
 permissions:
   contents: write
@@ -11,6 +24,7 @@ permissions:
 jobs:
   sincronizar:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Baixar codigo
         uses: actions/checkout@v4
@@ -20,8 +34,10 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Instalar bibliotecas
-        run: pip install requests
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests urllib3 pillow
 
       - name: Executar sincronizacao Reval -> Bling
         env:
@@ -31,16 +47,24 @@ jobs:
           BLING_CLIENT_SECRET: ${{ secrets.BLING_CLIENT_SECRET }}
           BLING_AUTH_CODE: ${{ secrets.BLING_AUTH_CODE }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODO_FOTOS: "0"
-          LIMITE_FOTOS_EXISTENTES_POR_RODADA: "100"
-          ATUALIZAR_NOME_EXISTENTES: "1"
-          MAX_SEGUNDOS_EXECUCAO: "360"
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MODO_FOTOS: ${{ github.event.inputs.modo_fotos || '0' }}
+          MAX_SEGUNDOS_EXECUCAO: ${{ github.event.inputs.max_segundos || '2400' }}
+          MAX_SEGUNDOS_FOTOS_EXISTENTES: "1200"
+          LIMITE_PUT_POR_RODADA: ${{ github.event.inputs.limite_put || '600' }}
+          LIMITE_FOTOS_EXISTENTES_POR_RODADA: "500"
+          LIMITE_FOTOS_NO_MODO_NORMAL: "300"
+          FORCAR_ATUALIZAR_ESPEC: "0"
+          PREENCHER_MARCA: "1"
         run: python sincronizar.py
 
-      - name: Salvar token atualizado do Bling
+      - name: Salvar token atualizado do Bling e caches
         run: |
           git config --global user.name "Robo Reval"
-          git config --global user.email "robo@reval.local"
-          git add . || true
-          git commit -m "Atualiza token Bling" || true
-          git push || true
+          git config --global user.email "robo@users.noreply.github.com"
+          git add bling_tokens.json estoque_cache.json ncm_verificados.json fotos_enviadas_bling.json fotos/index.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Atualiza token Bling e caches"
+            git pull --rebase --autostash origin main || true
+            git push origin HEAD:main
+          fi
