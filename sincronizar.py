@@ -719,6 +719,8 @@ def enviar_fotos_lote_bling(
     inicio_fase = time.monotonic()
     enviados = 0
     erros = 0
+    pulados_ok = 0
+    sem_foto_suf = 0
 
     ordenados = []
     vistos = set()
@@ -752,6 +754,9 @@ def enviar_fotos_lote_bling(
             data_prod = (det.json() or {}).get("data") or {}
             if contar_imagens_produto(data_prod) >= MIN_FOTOS_UNICAS:
                 fotos_enviadas_bling.add(prod_id)
+                pulados_ok += 1
+                if pulados_ok <= 20:
+                    print(f"Pulando {sku}: ja tem >= {MIN_FOTOS_UNICAS} imagens no Bling", flush=True)
                 continue
 
             novas_externas, baixou_novo = baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos)
@@ -759,9 +764,15 @@ def enviar_fotos_lote_bling(
                 baixou_alguma = True
             if len(novas_externas) >= MIN_FOTOS_UNICAS:
                 fila_put.append((sku, prod_id, item, data_prod, novas_externas))
+            else:
+                sem_foto_suf += 1
+                if sem_foto_suf <= 30:
+                    print(f"Sem fotos suficientes para {sku}: encontrou {len(novas_externas)}", flush=True)
         except Exception as exc:
             erros += 1
             print(f"Erro preparar foto {sku}: {str(exc)[:120]}", flush=True)
+
+    print(f"Diagnostico fotos | PuladosOK:{pulados_ok} | SemFotoSuf:{sem_foto_suf} | FilaPUT:{len(fila_put)}", flush=True)
 
     if baixou_alguma:
         if not publicar_fotos_github():
