@@ -1,3 +1,4 @@
+
 import os
 import re
 import csv
@@ -679,71 +680,82 @@ def _remover_fundo_claro_aproximado(img_rgb, limiar=242):
     return rgba
 
 
-def gerar_variacoes_imagem_local(caminho_origem, sku, nomes_existentes, alvo_total=3):
-    if not os.path.exists(caminho_origem):
+def _gerar_variacao_fundo(base_rgb, destino, estilo, sku):
+    if estilo == "estudio_angulo":
+        w, h = base_rgb.size
+        cw, ch = max(1, int(w * 0.86)), max(1, int(h * 0.86))
+        left = max(0, min(w - cw, int((w - cw) * 0.35)))
+        top = max(0, min(h - ch, int((h - ch) * 0.50)))
+        rec = base_rgb.crop((left, top, left + cw, top + ch)).rotate(-4, resample=Image.BICUBIC, expand=True)
+        canvas = _fundo_gradiente((1000, 1000), (248, 250, 252), (226, 232, 240))
+        rec.thumbnail((840, 840), Image.Resampling.LANCZOS)
+        ox = (1000 - rec.width) // 2 - 25
+        oy = (1000 - rec.height) // 2
+        canvas.paste(rec, (ox, oy))
+        draw = ImageDraw.Draw(canvas)
+        draw.rounded_rectangle([32, 928, 230, 968], radius=8, fill=(30, 41, 59))
+        draw.text((48, 941), f"SKU {sku}", fill=(255, 255, 255))
+        canvas.save(destino, format="JPEG", quality=88, optimize=True)
+    elif estilo == "blur_sombra":
+        bg = base_rgb.resize((1000, 1000), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(radius=28))
+        veio = Image.new("RGBA", (1000, 1000), (255, 255, 255, 165))
+        canvas = Image.alpha_composite(bg.convert("RGBA"), veio).convert("RGB")
+        recorte_rgba = _remover_fundo_claro_aproximado(base_rgb)
+        recorte_rgba.thumbnail((820, 820), Image.Resampling.LANCZOS)
+        sombra = Image.new("RGBA", recorte_rgba.size, (15, 23, 42, 0))
+        alpha = recorte_rgba.split()[3].filter(ImageFilter.GaussianBlur(10))
+        sombra.putalpha(alpha)
+        canvas_rgba = canvas.convert("RGBA")
+        ox = (1000 - recorte_rgba.width) // 2 + 25
+        oy = (1000 - recorte_rgba.height) // 2
+        canvas_rgba.paste(sombra, (ox + 10, oy + 14), sombra)
+        canvas_rgba.paste(recorte_rgba, (ox, oy), recorte_rgba)
+        canvas_rgba.convert("RGB").save(destino, format="JPEG", quality=88, optimize=True)
+    else:
+        canvas = Image.new("RGB", (1000, 1000), (238, 242, 246))
+        rec = base_rgb.copy()
+        rec.thumbnail((840, 840), Image.Resampling.LANCZOS)
+        ox = (1000 - rec.width) // 2
+        oy = (1000 - rec.height) // 2
+        canvas.paste(rec, (ox, oy))
+        canvas.save(destino, format="JPEG", quality=88, optimize=True)
+
+
+def completar_fotos_ate_alvo(caminho_origem, sku, nomes_existentes, total_atual, alvo_total=3):
+    faltam = max(0, alvo_total - total_atual)
+    if faltam == 0 or not os.path.exists(caminho_origem):
         return []
 
-    gerados = []
     nomes_set = set(nomes_existentes or [])
+    candidatos = [
+        ("estudio_angulo", f"{sku}_1_ang.jpg"),
+        ("blur_sombra", f"{sku}_2_fundo.jpg"),
+        ("fundo_solido", f"{sku}_3_solido.jpg"),
+    ]
+    if faltam == 1:
+        candidatos = [
+            ("fundo_solido", f"{sku}_3_solido.jpg"),
+            ("blur_sombra", f"{sku}_2_fundo.jpg"),
+            ("estudio_angulo", f"{sku}_1_ang.jpg"),
+        ]
 
+    gerados = []
     if PIL_DISPONIVEL:
         try:
             with Image.open(caminho_origem) as img:
-                base = ImageOps.exif_transpose(img).convert("RGB")
-
-            nome_v2 = f"{sku}_1_ang.jpg"
-            path_v2 = os.path.join(CACHE_FOTOS_DIR, nome_v2)
-            if nome_v2 not in nomes_set or not os.path.exists(path_v2):
-                w, h = base.size
-                cw, ch = max(1, int(w * 0.86)), max(1, int(h * 0.86))
-                left = max(0, min(w - cw, int((w - cw) * 0.35)))
-                top = max(0, min(h - ch, int((h - ch) * 0.50)))
-                rec = base.crop((left, top, left + cw, top + ch)).rotate(-4, resample=Image.BICUBIC, expand=True)
-                canvas = _fundo_gradiente((1000, 1000), (248, 250, 252), (226, 232, 240))
-                rec.thumbnail((840, 840), Image.Resampling.LANCZOS)
-                ox = (1000 - rec.width) // 2 - 25
-                oy = (1000 - rec.height) // 2
-                canvas.paste(rec, (ox, oy))
-                draw = ImageDraw.Draw(canvas)
-                draw.rounded_rectangle([32, 928, 230, 968], radius=8, fill=(30, 41, 59))
-                draw.text((48, 941), f"SKU {sku}", fill=(255, 255, 255))
-                canvas.save(path_v2, format="JPEG", quality=88, optimize=True)
-            gerados.append(nome_v2)
-
-            if alvo_total >= 3:
-                nome_v3 = f"{sku}_2_fundo.jpg"
-                path_v3 = os.path.join(CACHE_FOTOS_DIR, nome_v3)
-                if nome_v3 not in nomes_set or not os.path.exists(path_v3):
-                    bg = base.resize((1000, 1000), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(radius=28))
-                    veio = Image.new("RGBA", (1000, 1000), (255, 255, 255, 165))
-                    canvas = Image.alpha_composite(bg.convert("RGBA"), veio).convert("RGB")
-
-                    recorte_rgba = _remover_fundo_claro_aproximado(base)
-                    recorte_rgba.thumbnail((820, 820), Image.Resampling.LANCZOS)
-                    sombra = Image.new("RGBA", recorte_rgba.size, (15, 23, 42, 0))
-                    alpha = recorte_rgba.split()[3].filter(ImageFilter.GaussianBlur(10))
-                    sombra.putalpha(alpha)
-
-                    canvas_rgba = canvas.convert("RGBA")
-                    ox = (1000 - recorte_rgba.width) // 2 + 25
-                    oy = (1000 - recorte_rgba.height) // 2
-                    canvas_rgba.paste(sombra, (ox + 10, oy + 14), sombra)
-                    canvas_rgba.paste(recorte_rgba, (ox, oy), recorte_rgba)
-                    canvas_rgba.convert("RGB").save(path_v3, format="JPEG", quality=88, optimize=True)
-                gerados.append(nome_v3)
+                base_rgb = ImageOps.exif_transpose(img).convert("RGB")
+            for estilo, nome_arq in candidatos:
+                if len(gerados) >= faltam:
+                    break
+                if nome_arq in nomes_set:
+                    continue
+                destino = os.path.join(CACHE_FOTOS_DIR, nome_arq)
+                if not os.path.exists(destino):
+                    _gerar_variacao_fundo(base_rgb, destino, estilo, sku)
+                gerados.append(nome_arq)
             return gerados
         except Exception as exc:
-            print(f"Aviso variacao local {sku}: {str(exc)[:120]}", flush=True)
-
-    nome_fallback = f"{sku}_1_det.jpg"
-    path_fallback = os.path.join(CACHE_FOTOS_DIR, nome_fallback)
-    try:
-        if not os.path.exists(path_fallback):
-            with open(caminho_origem, "rb") as f_src, open(path_fallback, "wb") as f_dst:
-                f_dst.write(f_src.read())
-        gerados.append(nome_fallback)
-    except Exception:
-        pass
+            print(f"Aviso completar fotos {sku}: {str(exc)[:120]}", flush=True)
     return gerados
 
 
@@ -857,7 +869,8 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos, sem_
         except Exception as e:
             print("Erro foto:", sku, str(e)[:120], flush=True)
 
-    if SALVAR_FOTOS_NO_DISCO and GERAR_SEGUNDA_FOTO_LOCAL and len(deduplicar_urls(externas)) < MIN_FOTOS_UNICAS:
+    atuais_dedup = deduplicar_urls(externas)
+    if SALVAR_FOTOS_NO_DISCO and GERAR_SEGUNDA_FOTO_LOCAL and 0 < len(atuais_dedup) < MIN_FOTOS_UNICAS:
         nomes_atuais = list(cache_fotos.get(chave_sku) or [])
         base_arq = next(
             (n for n in nomes_atuais if os.path.exists(os.path.join(CACHE_FOTOS_DIR, n))),
@@ -869,12 +882,12 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos, sem_
                 None,
             )
         if base_arq:
-            alvo_geracao = min(MAX_FOTOS_POR_ITEM, max(MIN_FOTOS_UNICAS, 3))
-            extras = gerar_variacoes_imagem_local(
+            extras = completar_fotos_ate_alvo(
                 os.path.join(CACHE_FOTOS_DIR, base_arq),
                 sku,
                 nomes_atuais,
-                alvo_total=alvo_geracao,
+                total_atual=len(atuais_dedup),
+                alvo_total=MIN_FOTOS_UNICAS,
             )
             for nome_extra in extras:
                 caminho_extra = os.path.join(CACHE_FOTOS_DIR, nome_extra)
