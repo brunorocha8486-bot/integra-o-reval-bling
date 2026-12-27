@@ -613,6 +613,9 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
                 timeout=10,
                 verify=False,
             )
+            if r.status_code != 200 or not r.text.strip():
+                if contador_fotos["buscas"] <= 10:
+                    print(f"DEBUG Reval foto {sku}: status={r.status_code} corpo={r.text[:140]}", flush=True)
             if r.status_code == 200 and r.text.strip():
                 dados = r.json()
                 if isinstance(dados, dict) and dados.get("arquivo"):
@@ -621,6 +624,9 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
                     lista = dados
                 else:
                     lista = dados.get("models") or dados.get("data") or []
+
+                if not lista and contador_fotos["buscas"] <= 10:
+                    print(f"DEBUG Reval foto {sku}: lista vazia (tipo={type(dados).__name__})", flush=True)
 
                 nomes_salvos = list(cache_fotos.get(chave_sku) or [])
                 for idx, img in enumerate(lista[:MAX_FOTOS_POR_ITEM]):
