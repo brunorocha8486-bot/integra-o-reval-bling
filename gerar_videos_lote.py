@@ -4,7 +4,7 @@ import shutil
 import subprocess
 
 # Cole aqui os 20 a 30 códigos (SKUs) que você quer gerar
-SKUS = ["132014", "133168", "130906",
+SKUS = ["123660", "132437", "132438", "132015, "107925",
     # "132855",
 ]
 
