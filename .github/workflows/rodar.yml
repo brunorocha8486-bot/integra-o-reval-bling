@@ -67,7 +67,7 @@ jobs:
           LIMITE_FOTOS_EXISTENTES_POR_RODADA: "500"
           LIMITE_FOTOS_NO_MODO_NORMAL: "300"
           FORCAR_ATUALIZAR_ESPEC: "0"
-          CADASTRO_NOVOS_HABILITADO: "1"
+          CADASTRO_NOVOS_HABILITADO: "0"
           PREENCHER_MARCA: ${{ github.event.inputs.preencher_marca || '0' }}
           FILTRO_TEXTO: ${{ github.event.inputs.filtro_texto || 'piscina' }}
           FILTRO_EXCLUIR: ${{ github.event.inputs.filtro_excluir || 'cadeira,guarda-sol,guarda sol,acessorio,balao' }}
