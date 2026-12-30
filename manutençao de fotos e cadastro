@@ -1,0 +1,80 @@
+name: Manutencao de Fotos e Cadastros
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo_fotos:
+        description: '1 para focar apenas em fotos/marca, 0 para completo'
+        required: false
+        default: '1'
+      cadastro_novos:
+        description: '1 para cadastrar novos (exige filtro), 0 para nao criar'
+        required: false
+        default: '0'
+      filtro_texto:
+        description: 'Ex.: piscina (vazio para todos)'
+        required: false
+        default: ''
+      filtro_excluir:
+        description: 'Termos separados por virgula para ignorar'
+        required: false
+        default: 'cadeira,guarda-sol,guarda sol,acessorio,balao'
+      preencher_marca:
+        description: '1 para preencher marca, 0 para manter'
+        required: false
+        default: '0'
+      limite_put:
+        description: 'Limite de PUT por rodada'
+        required: false
+        default: '600'
+
+permissions:
+  contents: write
+
+jobs:
+  manutencao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests urllib3 pillow
+
+      - name: Executar manutencao (fotos / cadastros)
+        env:
+          REVAL_USER: ${{ secrets.REVAL_USER }}
+          REVAL_PASS: ${{ secrets.REVAL_PASS }}
+          BLING_CLIENT_ID: ${{ secrets.BLING_CLIENT_ID }}
+          BLING_CLIENT_SECRET: ${{ secrets.BLING_CLIENT_SECRET }}
+          BLING_AUTH_CODE: ${{ secrets.BLING_AUTH_CODE }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MODO_FOTOS: ${{ github.event.inputs.modo_fotos || '1' }}
+          CADASTRO_NOVOS_HABILITADO: ${{ github.event.inputs.cadastro_novos || '0' }}
+          FILTRO_TEXTO: ${{ github.event.inputs.filtro_texto || '' }}
+          FILTRO_EXCLUIR: ${{ github.event.inputs.filtro_excluir || 'cadeira,guarda-sol,guarda sol,acessorio,balao' }}
+          PREENCHER_MARCA: ${{ github.event.inputs.preencher_marca || '0' }}
+          LIMITE_PUT_POR_RODADA: ${{ github.event.inputs.limite_put || '600' }}
+          LIMITE_FOTOS_EXISTENTES_POR_RODADA: "500"
+          MAX_SEGUNDOS_EXECUCAO: "2100"
+        run: python sincronizar.py
+
+      - name: Salvar token e caches
+        run: |
+          git config --global user.name "Robo Reval"
+          git config --global user.email "robo@users.noreply.github.com"
+          git add bling_tokens.json estoque_cache.json ncm_verificados.json fotos_enviadas_bling.json fotos/index.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Manutencao: atualiza caches e token"
+            git pull --rebase --autostash origin main || true
+            git push origin HEAD:main
+          fi
