@@ -1,8 +1,8 @@
 name: Sincronizar Reval com Bling
 
 on:
-  schedule:
-    - cron: '0 * * * *'
+  # schedule:
+  #   - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       modo_fotos:
@@ -17,6 +17,18 @@ on:
         description: 'Tempo maximo do script em segundos'
         required: false
         default: '1900'
+      filtro_texto:
+        description: 'Ex.: piscina (vazio para todos)'
+        required: false
+        default: 'piscina'
+      filtro_excluir:
+        description: 'Termos separados por virgula para ignorar'
+        required: false
+        default: 'cadeira,guarda-sol,guarda sol,acessorio,balao'
+      preencher_marca:
+        description: '1 para preencher marca, 0 para manter'
+        required: false
+        default: '0'
 
 permissions:
   contents: write
@@ -55,7 +67,9 @@ jobs:
           LIMITE_FOTOS_EXISTENTES_POR_RODADA: "500"
           LIMITE_FOTOS_NO_MODO_NORMAL: "300"
           FORCAR_ATUALIZAR_ESPEC: "0"
-          PREENCHER_MARCA: "1"
+          PREENCHER_MARCA: ${{ github.event.inputs.preencher_marca || '0' }}
+          FILTRO_TEXTO: ${{ github.event.inputs.filtro_texto || 'piscina' }}
+          FILTRO_EXCLUIR: ${{ github.event.inputs.filtro_excluir || 'cadeira,guarda-sol,guarda sol,acessorio,balao' }}
         run: python sincronizar.py
 
       - name: Salvar token atualizado do Bling e caches
