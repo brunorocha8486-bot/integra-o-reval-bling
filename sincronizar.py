@@ -1,4 +1,3 @@
-
 import os
 import re
 import csv
@@ -57,6 +56,13 @@ MARCA_PADRAO = os.environ.get("MARCA_PADRAO", "Generico").strip()
 SOBRESCREVER_MARCA_EXISTENTE = os.environ.get("SOBRESCREVER_MARCA_EXISTENTE", "0").strip() == "1"
 ATUALIZAR_MARCA_SEM_FOTO = os.environ.get("ATUALIZAR_MARCA_SEM_FOTO", "1").strip() == "1"
 RECHECK_404_DIAS = max(1, int(os.environ.get("RECHECK_404_DIAS", "7")))
+
+FILTRO_TEXTO = os.environ.get("FILTRO_TEXTO", "").strip().lower()
+FILTRO_EXCLUIR = [
+    t.strip().lower()
+    for t in os.environ.get("FILTRO_EXCLUIR", "").split(",")
+    if t.strip()
+]
 
 EMBALAGEM_FIXA = 1.50
 SEGURANCA_CPF = 3.00
@@ -130,6 +136,21 @@ def salvar_json(caminho, dados):
         os.makedirs(pasta, exist_ok=True)
     with open(caminho, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=2)
+
+
+def passa_filtro_produto(item):
+    if not FILTRO_TEXTO and not FILTRO_EXCLUIR:
+        return True
+    item = item or {}
+    texto = " ".join(
+        str(item.get(k) or "")
+        for k in ("codigo", "sku", "nome", "descricao", "titulo", "marca", "infAdicionais")
+    ).lower()
+    if FILTRO_TEXTO and FILTRO_TEXTO not in texto:
+        return False
+    if any(termo in texto for termo in FILTRO_EXCLUIR):
+        return False
+    return True
 
 
 def carregar_mapa_marcas(caminho):
@@ -245,6 +266,8 @@ def extrair_marca_produto(item, data_prod=None, nome_formatado="", mapa_marcas=N
 
 def resolver_marca_final(item, data_prod, nome_formatado, mapa_marcas=None):
     marca_atual = limpar_marca((data_prod or {}).get("marca"))
+    if not PREENCHER_MARCA:
+        return marca_atual
     if marca_atual and not SOBRESCREVER_MARCA_EXISTENTE:
         return marca_atual
     marca_extraida = extrair_marca_produto(item, data_prod, nome_formatado, mapa_marcas)
@@ -1120,7 +1143,8 @@ def sincronizar():
         f"MODO_FOTOS={int(MODO_FOTOS)} | MIN_FOTOS_UNICAS={MIN_FOTOS_UNICAS} | "
         f"LIMITE_PUT={LIMITE_PUT_POR_RODADA} | LIMITE_FOTOS={LIMITE_FOTOS_EXISTENTES_POR_RODADA} | "
         f"ALVOS={len(skus_prioritarios)} | MARCAS_MAP={len(mapa_marcas)} | FOTOS_MAP={len(mapa_fotos)} | "
-        f"PIL={int(PIL_DISPONIVEL)} | PESO_PADRAO={PESO_PADRAO_KG}kg",
+        f"PIL={int(PIL_DISPONIVEL)} | PESO_PADRAO={PESO_PADRAO_KG}kg | "
+        f"FILTRO_TEXTO='{FILTRO_TEXTO}' | FILTRO_EXCLUIR={FILTRO_EXCLUIR} | PREENCHER_MARCA={int(PREENCHER_MARCA)}",
         flush=True,
     )
 
@@ -1141,9 +1165,16 @@ def sincronizar():
 
     print("3. Buscando catalogo e estoque da Reval...", flush=True)
     produtos_reval = get_reval_products(reval_token) or []
+    total_reval_bruto = len(produtos_reval)
+    if FILTRO_TEXTO or FILTRO_EXCLUIR:
+        produtos_reval = [it for it in produtos_reval if passa_filtro_produto(it)]
     total_reval = len(produtos_reval)
     mapa_reval = {str(it.get("codigo") or "").strip(): it for it in produtos_reval if it.get("codigo")}
-    print(f"Total de produtos lidos da Reval: {total_reval} ({time.monotonic() - inicio:.1f}s)", flush=True)
+    print(
+        f"Total de produtos lidos da Reval: {total_reval} (de {total_reval_bruto} brutos) "
+        f"({time.monotonic() - inicio:.1f}s)",
+        flush=True,
+    )
 
     cache_estoque = carregar_json(CACHE_ESTOQUE_FILE, {})
     verificados_ncm = set(carregar_json(ESTADO_NCM_FILE, []))
@@ -1176,7 +1207,20 @@ def sincronizar():
         pg_b += 1
         time.sleep(0.20)
 
-    print(f"Total SKUs no Bling: {len(skus_no_bling)}.", flush=True)
+    total_bling_bruto = len(skus_no_bling)
+    if FILTRO_TEXTO or FILTRO_EXCLUIR:
+        skus_filtrados = {}
+        for sku, pid in skus_no_bling.items():
+            item_rev = mapa_reval.get(sku)
+            if item_rev is not None:
+                skus_filtrados[sku] = pid
+            else:
+                item_sintetico = {"codigo": sku, "nome": sku, "descricao": sku}
+                if passa_filtro_produto(item_sintetico):
+                    skus_filtrados[sku] = pid
+        skus_no_bling = skus_filtrados
+
+    print(f"Total SKUs no Bling: {len(skus_no_bling)} (de {total_bling_bruto} brutos).", flush=True)
 
     atualizados = 0
     atualizados_preco = 0
