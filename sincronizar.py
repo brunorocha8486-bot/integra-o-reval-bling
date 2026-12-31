@@ -36,7 +36,8 @@ SEGURANCA_CPF = 3.00
 MARGEM_LIQUIDA = 0.15
 COMISSAO_AFILIADO_PCT = float(os.environ.get("COMISSAO_AFILIADO_PCT", "0.065"))
 
-MODO_FOTOS = os.environ.get("MODO_FOTOS", "1").strip() == "1"
+# Desligado por omissao enquanto o endpoint da Reval nao devolver URLs de imagem
+MODO_FOTOS = os.environ.get("MODO_FOTOS", "0").strip() == "1"
 CADASTRO_NOVOS_HABILITADO = os.environ.get("CADASTRO_NOVOS_HABILITADO", "1").strip() == "1"
 PREENCHER_MARCA = os.environ.get("PREENCHER_MARCA", "0").strip() == "1"
 ATUALIZAR_ESTOQUE = os.environ.get("ATUALIZAR_ESTOQUE", "0").strip() == "1"
@@ -154,6 +155,15 @@ def resolver_cest(item, ncm_normalizado, detalhe_bling=None):
         cest_bling = formatar_cest(trib.get("cest") or detalhe_bling.get("cest"))
         if cest_bling:
             return cest_bling
+    return ""
+
+
+def extrair_gtin(item):
+    item = item or {}
+    for chave in ("gtin", "ean", "codigoBarras", "codigoBarrasUnit", "codigoBarrasMaster"):
+        digitos = re.sub(r"\D", "", str(item.get(chave) or ""))
+        if len(digitos) in (8, 12, 13, 14):
+            return digitos
     return ""
 
 
@@ -319,7 +329,7 @@ def montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=
     sku = str(item.get("codigo") or "").strip()
     nome = str(item.get("nome") or item.get("descricao") or f"Produto {sku}").strip()[:120]
     marca = str(item.get("marca") or "").strip()
-    gtin = re.sub(r"\D", "", str(item.get("gtin") or item.get("ean") or ""))
+    gtin = extrair_gtin(item)
     ncm = normalizar_ncm(item.get("ncm") or cache_ncm.get(sku))
     cache_ncm[sku] = ncm
 
@@ -336,7 +346,7 @@ def montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=
     cest = resolver_cest(item, ncm)
     if cest:
         payload["cest"] = cest
-    if incluir_gtin and len(gtin) in (8, 12, 13, 14):
+    if incluir_gtin and gtin:
         payload["gtin"] = gtin
     if PREENCHER_MARCA and marca:
         payload["marca"] = marca
@@ -376,8 +386,6 @@ def sincronizar():
     reval_token = get_reval_token()
     produtos_reval = get_reval_products(reval_token) or []
     total_bruto = len(produtos_reval)
-    if produtos_reval and isinstance(produtos_reval[0], dict):
-        print(f"Campos Reval exemplo: {sorted(produtos_reval[0].keys())}", flush=True)
     if FILTRO_TEXTO or FILTRO_EXCLUIR:
         produtos_reval = [it for it in produtos_reval if passa_filtro_produto(it)]
     print(f"Reval filtrada: {len(produtos_reval)}/{total_bruto}", flush=True)
@@ -424,7 +432,7 @@ def sincronizar():
         if time.monotonic() - inicio >= MAX_SEGUNDOS_EXECUCAO:
             parou_tempo = True
             break
-        if criados >= LIMITE_NOVOS_POR_RODADA and fotos_enviadas >= LIMITE_FOTOS_POR_RODADA:
+        if criados >= LIMITE_NOVOS_POR_RODADA and (not MODO_FOTOS or fotos_enviadas >= LIMITE_FOTOS_POR_RODADA):
             break
 
         sku = str(item.get("codigo") or "").strip()
@@ -443,10 +451,10 @@ def sincronizar():
         if prod_id is None:
             if not CADASTRO_NOVOS_HABILITADO or criados >= LIMITE_NOVOS_POR_RODADA:
                 continue
-            urls_raw = preparar_fotos_locais(sku, extrair_urls_imagens(item))
+            urls_raw = preparar_fotos_locais(sku, extrair_urls_imagens(item)) if MODO_FOTOS else []
             tentativas_payload = [
-                montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=True, incluir_midia=True),
-                montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=False, incluir_midia=True),
+                montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=True, incluir_midia=bool(urls_raw)),
+                montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=False, incluir_midia=bool(urls_raw)),
                 montar_payload_produto(item, preco_venda, urls_raw, cache_ncm, incluir_gtin=False, incluir_midia=False),
             ]
             r_post = None
@@ -503,7 +511,7 @@ def sincronizar():
         if prod_id == "EXISTENTE":
             continue
 
-        # 2) Fotos em existentes
+        # 2) Fotos em existentes (apenas quando MODO_FOTOS=1)
         if MODO_FOTOS and fotos_enviadas < LIMITE_FOTOS_POR_RODADA:
             if not FORCAR_REENVIO_FOTOS and str(prod_id) in fotos_set:
                 continue
