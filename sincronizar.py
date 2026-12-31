@@ -200,6 +200,8 @@ def get_bling_token():
         "Accept": "1.0",
     }
     tokens = carregar_json(TOKEN_FILE, {})
+    if not isinstance(tokens, dict):
+        tokens = {}
     if tokens.get("refresh_token"):
         r = requests.post(
             f"{BLING_BASE}/oauth/token",
@@ -307,6 +309,8 @@ def preparar_fotos_locais(sku, urls_reval):
 
 
 def montar_payload_produto(item, preco_venda, urls_raw, cache_ncm):
+    if not isinstance(cache_ncm, dict):
+        cache_ncm = {}
     sku = str(item.get("codigo") or "").strip()
     nome = str(item.get("nome") or item.get("descricao") or f"Produto {sku}").strip()[:120]
     marca = str(item.get("marca") or "").strip()
@@ -356,9 +360,15 @@ def sincronizar():
     print(f"Reval filtrada: {len(produtos_reval)}/{total_bruto}", flush=True)
 
     cache_estoque = carregar_json(CACHE_ESTOQUE_FILE, {})
+    if not isinstance(cache_estoque, dict):
+        cache_estoque = {}
+
     cache_fotos = carregar_json(CACHE_FOTOS_FILE, [])
-    cache_ncm = carregar_json(CACHE_NCM_FILE, {})
     fotos_set = set(str(x) for x in cache_fotos) if isinstance(cache_fotos, list) else set()
+
+    cache_ncm = carregar_json(CACHE_NCM_FILE, {})
+    if not isinstance(cache_ncm, dict):
+        cache_ncm = {}
 
     skus_no_bling = {}
     pg_b = 1
