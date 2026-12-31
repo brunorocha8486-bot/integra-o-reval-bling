@@ -36,22 +36,23 @@ SEGURANCA_CPF = 3.00
 MARGEM_LIQUIDA = 0.15
 COMISSAO_AFILIADO_PCT = float(os.environ.get("COMISSAO_AFILIADO_PCT", "0.065"))
 
+# Padrao ligado para cadastrar novos e atualizar fotos ao colar no sincronizar.py
 MODO_FOTOS = os.environ.get("MODO_FOTOS", "1").strip() == "1"
-CADASTRO_NOVOS_HABILITADO = os.environ.get("CADASTRO_NOVOS_HABILITADO", "0").strip() == "1"
+CADASTRO_NOVOS_HABILITADO = os.environ.get("CADASTRO_NOVOS_HABILITADO", "1").strip() == "1"
 PREENCHER_MARCA = os.environ.get("PREENCHER_MARCA", "0").strip() == "1"
 ATUALIZAR_ESTOQUE = os.environ.get("ATUALIZAR_ESTOQUE", "0").strip() == "1"
 ATUALIZAR_PRECO = os.environ.get("ATUALIZAR_PRECO", "0").strip() == "1"
-FORCAR_REENVIO_FOTOS = os.environ.get("FORCAR_REENVIO_FOTOS", "0").strip() == "1"
+FORCAR_REENVIO_FOTOS = os.environ.get("FORCAR_REENVIO_FOTOS", "1").strip() == "1"
 
 MIN_FOTOS_PRODUTO = int(os.environ.get("MIN_FOTOS_PRODUTO", "3"))
-LIMITE_NOVOS_POR_RODADA = int(os.environ.get("LIMITE_NOVOS_POR_RODADA", "100"))
-LIMITE_FOTOS_POR_RODADA = int(os.environ.get("LIMITE_FOTOS_POR_RODADA", "250"))
+LIMITE_NOVOS_POR_RODADA = int(os.environ.get("LIMITE_NOVOS_POR_RODADA", "150"))
+LIMITE_FOTOS_POR_RODADA = int(os.environ.get("LIMITE_FOTOS_POR_RODADA", "300"))
 MAX_SEGUNDOS_EXECUCAO = int(os.environ.get("MAX_SEGUNDOS_EXECUCAO", "2100"))
 
 FILTRO_TEXTO = os.environ.get("FILTRO_TEXTO", "").strip().lower()
 FILTRO_EXCLUIR = [
     t.strip().lower()
-    for t in os.environ.get("FILTRO_EXCLUIR", "").split(",")
+    for t in os.environ.get("FILTRO_EXCLUIR", "cadeira,guarda-sol,guarda sol,acessorio,balao").split(",")
     if t.strip()
 ]
 
@@ -129,6 +130,8 @@ def extrair_urls_imagens(item):
         item.get("urlImagem"),
         item.get("imagem"),
         item.get("foto"),
+        item.get("imagensUrl"),
+        item.get("urlFotos"),
     ]
     for c in candidatos:
         if isinstance(c, str) and c.startswith("http"):
@@ -138,7 +141,7 @@ def extrair_urls_imagens(item):
                 if isinstance(entry, str) and entry.startswith("http"):
                     urls.append(entry.strip())
                 elif isinstance(entry, dict):
-                    u = entry.get("url") or entry.get("link") or entry.get("imagem")
+                    u = entry.get("url") or entry.get("link") or entry.get("imagem") or entry.get("foto")
                     if isinstance(u, str) and u.startswith("http"):
                         urls.append(u.strip())
     vistos = []
@@ -281,14 +284,12 @@ def preparar_fotos_locais(sku, urls_reval):
             imagens_base.append(variacao)
 
     urls_raw = []
+    repo = GITHUB_REPOSITORY or "brunorocha8486-bot/integra-o-reval-bling"
     for idx, img in enumerate(imagens_base[:MIN_FOTOS_PRODUTO]):
         nome_arq = f"{re.sub(r'[^A-Za-z0-9_-]', '_', sku)}_{idx}.jpg"
         caminho_arq = os.path.join(PASTA_FOTOS, nome_arq)
         img.save(caminho_arq, format="JPEG", quality=88, optimize=True)
-        if GITHUB_REPOSITORY:
-            urls_raw.append(
-                f"https://raw.githubusercontent.com/{GITHUB_REPOSITORY}/{GITHUB_BRANCH}/{PASTA_FOTOS}/{nome_arq}"
-            )
+        urls_raw.append(f"https://raw.githubusercontent.com/{repo}/{GITHUB_BRANCH}/{PASTA_FOTOS}/{nome_arq}")
     return urls_raw
 
 
@@ -321,24 +322,20 @@ def montar_payload_produto(item, preco_venda, urls_raw, cache_ncm):
         "unidade": "UN",
         "ncm": ncm,
     }
-    if gtin in (8, 12, 13, 14) or len(gtin) in (8, 12, 13, 14):
+    if len(gtin) in (8, 12, 13, 14):
         payload["gtin"] = gtin
     if PREENCHER_MARCA and marca:
         payload["marca"] = marca
     if urls_raw:
-        payload["midia"] = {
-            "imagens": {
-                "internas": [{"link": u} for u in urls_raw]
-            }
-        }
+        payload["midia"] = {"imagens": {"internas": [{"link": u} for u in urls_raw]}}
     return payload
 
 
-def manutencao():
+def sincronizar():
     inicio = time.monotonic()
     print(
-        f"Manutencao | MODO_FOTOS={int(MODO_FOTOS)} | NOVOS={int(CADASTRO_NOVOS_HABILITADO)} | "
-        f"FILTRO_TEXTO='{FILTRO_TEXTO}' | FILTRO_EXCLUIR={FILTRO_EXCLUIR}",
+        f"Sincronizar (NOVOS+FOTOS) | MODO_FOTOS={int(MODO_FOTOS)} | NOVOS={int(CADASTRO_NOVOS_HABILITADO)} | "
+        f"FORCAR_FOTOS={int(FORCAR_REENVIO_FOTOS)} | FILTRO_TEXTO='{FILTRO_TEXTO}'",
         flush=True,
     )
 
@@ -382,6 +379,7 @@ def manutencao():
 
     criados = 0
     fotos_enviadas = 0
+    sem_foto_reval = 0
     estoque_atualizado = 0
     preco_atualizado = 0
     erros = 0
@@ -402,7 +400,7 @@ def manutencao():
         )
         preco_venda = calcular_preco_venda(preco_custo) if preco_custo > 0 else 0.0
 
-        # 1) Cadastrar novos SKUs da Reval se habilitado
+        # 1) Cadastrar produtos novos da Reval
         if sku not in skus_no_bling:
             if not CADASTRO_NOVOS_HABILITADO or criados >= LIMITE_NOVOS_POR_RODADA:
                 continue
@@ -445,7 +443,7 @@ def manutencao():
 
         prod_id = skus_no_bling[sku]
 
-        # 2) Corrigir / enviar fotos em produtos existentes
+        # 2) Atualizar fotos de produtos existentes sem foto suficiente
         if MODO_FOTOS and fotos_enviadas < LIMITE_FOTOS_POR_RODADA:
             ja_tentou = str(prod_id) in fotos_set
             if FORCAR_REENVIO_FOTOS or not ja_tentou:
@@ -462,11 +460,7 @@ def manutencao():
                             "tipo": detalhe_bling.get("tipo") or "P",
                             "situacao": detalhe_bling.get("situacao") or "A",
                             "formato": detalhe_bling.get("formato") or "S",
-                            "midia": {
-                                "imagens": {
-                                    "internas": [{"link": u} for u in urls_raw]
-                                }
-                            },
+                            "midia": {"imagens": {"internas": [{"link": u} for u in urls_raw]}},
                         }
                         if PREENCHER_MARCA and item.get("marca"):
                             payload_put["marca"] = str(item.get("marca")).strip()
@@ -479,9 +473,8 @@ def manutencao():
                             erros += 1
                             print(f"Erro PUT foto {sku}: {r_put.status_code} {r_put.text[:180]}", flush=True)
                     else:
-                        fotos_set.add(str(prod_id))
+                        sem_foto_reval += 1
 
-        # 3) Opcionais (desligados por padrão na manutenção)
         if ATUALIZAR_ESTOQUE and deposito_id:
             est_raw = str(item.get("estoque") or item.get("saldo") or "").strip().upper()
             est_num = float(est_raw.replace(",", ".")) if re.match(r"^\d+([.,]\d+)?$", est_raw) else -1
@@ -516,12 +509,12 @@ def manutencao():
     salvar_json(CACHE_FOTOS_FILE, sorted(fotos_set))
     salvar_json(CACHE_NCM_FILE, cache_ncm)
     print(
-        f"RESUMO MANUTENCAO | Bling: {len(skus_no_bling)} | Criados: {criados} | "
-        f"FotosEnv: {fotos_enviadas} | Estoque: {estoque_atualizado} | Preco: {preco_atualizado} | "
+        f"RESUMO | Bling: {len(skus_no_bling)} | Criados: {criados} | FotosEnv: {fotos_enviadas} | "
+        f"SemFotoReval: {sem_foto_reval} | Estoque: {estoque_atualizado} | Preco: {preco_atualizado} | "
         f"Erros: {erros} | ParouTempo: {parou_tempo}",
         flush=True,
     )
 
 
 if __name__ == "__main__":
-    manutencao()
+    sincronizar()
