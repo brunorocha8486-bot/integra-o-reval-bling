@@ -42,7 +42,6 @@ ORIGEM_PADRAO = 0
 CONDICAO_PADRAO = 1
 SALDO_DISPONIVEL = 5
 ESTOQUE_PAUSA_LIMITE = int(os.environ.get("ESTOQUE_PAUSA_LIMITE", "15"))
-CEST_FALLBACK = os.environ.get("CEST_FALLBACK", "00").strip() or "00"
 
 EMBALAGEM_FIXA = 1.50
 SEGURANCA_CPF = 3.00
@@ -81,7 +80,7 @@ MAPA_CEST_POR_NCM = {
     "9503.00.99": "",
 }
 
-# Regras de brinquedos
+# Regras de brinquedos e ANATEL
 CATEGORIA_BRINQUEDO_ID = 14913921
 CAMPOS_CUSTOM_BRINQUEDO = [
     {"idCampoCustomizado": 14745414, "valor": 370432159},
@@ -164,8 +163,6 @@ def formatar_cest(cest_raw):
     digitos = re.sub(r"\D", "", str(cest_raw or ""))
     if len(digitos) == 7:
         return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:]}"
-    if digitos == "00":
-        return "00"
     return ""
 
 
@@ -181,9 +178,9 @@ def resolver_cest(item, ncm_normalizado, detalhe_bling=None):
     if isinstance(detalhe_bling, dict):
         trib = detalhe_bling.get("tributacao") or {}
         cest_bling = formatar_cest(trib.get("cest") or detalhe_bling.get("cest"))
-        if cest_bling and cest_bling != "00":
+        if cest_bling:
             return cest_bling
-    return CEST_FALLBACK
+    return ""
 
 
 def extrair_gtin_valido(item, data_prod=None):
@@ -323,10 +320,13 @@ def montar_descricao_produto(item, sku, nome_prod, ncm, cest, specs, qtd_emb):
         f"Marca: {specs.get('marca') or 'Genérica'}",
         f"Embalagem: {str(item.get('embalagem') or qtd_txt).strip()}",
         f"NCM: {ncm}",
-        f"CEST: {cest}",
+    ]
+    if cest:
+        partes_extra.append(f"CEST: {cest}")
+    partes_extra.extend([
         f"Peso: {specs.get('pesoBruto', 0.2)} kg",
         f"Dimensões: {dims.get('largura', 10)}x{dims.get('altura', 2)}x{dims.get('profundidade', 15)} cm",
-    ]
+    ])
     complemento = " | ".join(partes_extra)
 
     if len(base) < 60:
@@ -580,15 +580,27 @@ def aplicar_regras_brinquedo(session, prod_id, nome_prod):
     nome_up = str(nome_prod or "").upper()
     eh_brinquedo = any(k in nome_up for k in PALAVRAS_BRINQUEDO)
     tem_radio = any(k in nome_up for k in PALAVRAS_RADIO)
-    if not (prod_id and eh_brinquedo and not tem_radio):
+    if not prod_id or tem_radio:
         return
     try:
-        req_bling(session, "PATCH", f"{BLING_BASE}/produtos/{prod_id}", json={"categoria": {"id": CATEGORIA_BRINQUEDO_ID}})
-        time.sleep(0.20)
-        req_bling(session, "PATCH", f"{BLING_BASE}/produtos/{prod_id}", json={"camposCustomizados": CAMPOS_CUSTOM_BRINQUEDO})
+        if eh_brinquedo:
+            req_bling(
+                session,
+                "PATCH",
+                f"{BLING_BASE}/produtos/{prod_id}",
+                json={"categoria": {"id": CATEGORIA_BRINQUEDO_ID}},
+            )
+            time.sleep(0.20)
+        # Preenche ANATEL = Nao / Nao se aplica para todos os produtos sem radiofrequencia
+        req_bling(
+            session,
+            "PATCH",
+            f"{BLING_BASE}/produtos/{prod_id}",
+            json={"camposCustomizados": CAMPOS_CUSTOM_BRINQUEDO},
+        )
         time.sleep(0.20)
     except Exception as exc:
-        print(f"Aviso brinquedo {prod_id}: {str(exc)[:120]}", flush=True)
+        print(f"Aviso campos customizados {prod_id}: {str(exc)[:120]}", flush=True)
 
 
 def publicar_fotos_github():
@@ -722,6 +734,16 @@ def baixar_fotos_reval(reval_token, sku, item, cache_fotos, contador_fotos):
     return externas[:6], baixou_novo
 
 
+def aplicar_tributacao_base(trib, ncm, cest):
+    trib["ncm"] = ncm
+    trib["origem"] = ORIGEM_PADRAO
+    if cest:
+        trib["cest"] = cest
+    else:
+        trib.pop("cest", None)
+    return trib
+
+
 def enviar_fotos_lote_bling(
     session, reval_token, skus_no_bling, mapa_reval,
     fotos_enviadas_bling, cache_fotos, contador_fotos, limite_itens, max_segundos, pendencias,
@@ -771,10 +793,7 @@ def enviar_fotos_lote_bling(
         try:
             ncm = normalizar_ncm(item, (data_prod.get("tributacao") or {}).get("ncm"))
             cest = resolver_cest(item, ncm, data_prod)
-            trib = dict(data_prod.get("tributacao") or {})
-            trib["ncm"] = ncm
-            trib["origem"] = ORIGEM_PADRAO
-            trib["cest"] = cest
+            trib = aplicar_tributacao_base(dict(data_prod.get("tributacao") or {}), ncm, cest)
 
             specs = extrair_especificacoes(item, data_prod)
             qtd_emb = extrair_qtd_embalagem(item, f"{data_prod.get('nome', '')} {item.get('embalagem', '')}")
@@ -834,8 +853,8 @@ def auditar_e_corrigir_existentes(session, skus_no_bling, mapa_reval, verificado
             if det.status_code != 200:
                 continue
             data_prod = (det.json() or {}).get("data") or {}
-            trib = dict(data_prod.get("tributacao") or {})
-            ncm = normalizar_ncm(item, trib.get("ncm"))
+            trib_orig = dict(data_prod.get("tributacao") or {})
+            ncm = normalizar_ncm(item, trib_orig.get("ncm"))
             cest = resolver_cest(item, ncm, data_prod)
             specs = extrair_especificacoes(item, data_prod)
             qtd_emb = extrair_qtd_embalagem(item, f"{data_prod.get('nome', '')} {item.get('embalagem', '')}")
@@ -843,7 +862,7 @@ def auditar_e_corrigir_existentes(session, skus_no_bling, mapa_reval, verificado
             desc_atual = str(data_prod.get("descricaoCurta") or "").strip()
             desc_esperada = montar_descricao_produto(item, sku, nome_esperado, ncm, cest, specs, qtd_emb)
 
-            sem_cest = not str(trib.get("cest") or "").strip()
+            sem_cest = bool(cest) and not formatar_cest(trib_orig.get("cest"))
             desc_curta = len(desc_atual) < 60
             sem_qtd = not re.search(r"\b(?:C/\s*\d+\s*UN|1\s*UN)\b", f"{data_prod.get('nome', '')} {desc_atual}", flags=re.IGNORECASE)
             poucas_fotos = not produto_tem_midia_suficiente(data_prod)
@@ -860,9 +879,7 @@ def auditar_e_corrigir_existentes(session, skus_no_bling, mapa_reval, verificado
             if not (sem_cest or desc_curta or sem_qtd or data_prod.get("nome") != nome_esperado):
                 continue
 
-            trib["ncm"] = ncm
-            trib["origem"] = ORIGEM_PADRAO
-            trib["cest"] = cest
+            trib = aplicar_tributacao_base(trib_orig, ncm, cest)
 
             payload_put = {
                 "nome": nome_esperado,
@@ -1031,15 +1048,13 @@ def sincronizar():
                     det = req_bling(session, "GET", f"{BLING_BASE}/produtos/{prod_id}")
                     if det.status_code == 200:
                         data_prod = (det.json() or {}).get("data") or {}
-                        trib = dict(data_prod.get("tributacao") or {})
-                        trib["ncm"] = ncm
-                        trib["origem"] = ORIGEM_PADRAO
-                        trib["cest"] = resolver_cest(item, ncm, data_prod)
+                        cest_final = resolver_cest(item, ncm, data_prod)
+                        trib = aplicar_tributacao_base(dict(data_prod.get("tributacao") or {}), ncm, cest_final)
                         specs_final = extrair_especificacoes(item, data_prod)
                         gtin_final = extrair_gtin_valido(item, data_prod)
                         qtd_final = extrair_qtd_embalagem(item, f"{nome_prod} {item.get('embalagem', '')}")
                         nome_final = montar_nome_produto(item, sku, qtd_final)
-                        desc_final = montar_descricao_produto(item, sku, nome_final, ncm, trib["cest"], specs_final, qtd_final)
+                        desc_final = montar_descricao_produto(item, sku, nome_final, ncm, cest_final, specs_final, qtd_final)
 
                         payload_put = {
                             "nome": nome_final,
@@ -1090,7 +1105,7 @@ def sincronizar():
             sem_foto += 1
             continue
 
-        trib_novo = {"ncm": ncm, "origem": ORIGEM_PADRAO, "cest": cest}
+        trib_novo = aplicar_tributacao_base({}, ncm, cest)
 
         payload_novo = {
             "nome": nome_prod,
