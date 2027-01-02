@@ -40,7 +40,7 @@ CACHE_FOTOS_INDEX = os.path.join(CACHE_FOTOS_DIR, "index.json")
 NCM_PADRAO = "9503.00.99"
 ORIGEM_PADRAO = 0
 CONDICAO_PADRAO = 1
-SALDO_DISPONIVEL = 15
+SALDO_DISPONIVEL = int(os.environ.get("SALDO_DISPONIVEL", "5"))
 ESTOQUE_PAUSA_LIMITE = int(os.environ.get("ESTOQUE_PAUSA_LIMITE", "15"))
 
 EMBALAGEM_FIXA = 1.50
@@ -89,7 +89,7 @@ CAMPOS_CUSTOM_BRINQUEDO = [
     {"idCampoCustomizado": 14800004, "valor": "Não se aplica"},
 ]
 PALAVRAS_BRINQUEDO = [
-    "JOGO", "BRINQUEDO", "BONECO", "PELUCIA", "MINIATURA", "ACTION FIGURE", "CAIXA TERMICA",
+    "JOGO", "BRINQUEDO", "BONECO", "PELUCIA", "MINIATURA", "ACTION FIGURE",
     "BICICLETA", "TRICICLO", "VELOTROL", "SKATE", "BOLA", "PETECA", "PIPA",
     "RAQUETE", "PATINETE", "BLOCOS", "LEGO", "SLIME", "AMOEBAS", "AMOEBA",
     "PISTA", "COZINHA INFANTIL", "FERREMENTAS INFANTIL", "CUBO MAGICO",
@@ -206,8 +206,8 @@ def extrair_qtd_embalagem(item, texto_referencia=""):
         "qtdePorCaixa", "pack",
     )
     padroes = [
-        r"(?:PCT|PACOTE|PACK|KIT|CX|CAIXA|DISPLAY|DISP|CJ|CONJ|CARTELA|BLISTER)[\s./-]*C?[\s./-]*(\d{1,3})\b",
-        r"\bC[\s./-]+(\d{1,3})\s*(?:UN|UND|UNID|UNI|PCS|PC)\b",
+        r"(?:PCT|PACOTE|PACK|KIT|CX|CAIXA|DISPLAY|DISP|CJ|CONJ|CARTELA|BLISTER)\s*\.?\s*C\s*/?\s*(\d{1,3})\b",
+        r"\bC\s*/\s*(\d{1,3})\b",
         r"\b(\d{1,3})\s*(?:UNIDADES|UNIDS|UNID\.?|UND\.?|PECAS|PEÇAS)\b",
         r"(?<!\d/)\b(\d{1,3})\s*X\b(?!\s*\d)",
     ]
@@ -258,7 +258,7 @@ def montar_nome_produto(item, sku, qtd_emb=None):
     nome = " ".join(nome.split()).strip()
 
     if qtd_emb is None:
-        qtd_emb = extrair_qtd_embalagem(item, f"{nome} {inf_add}")
+        qtd_emb = extrair_qtd_embalagem(item, f"{item.get('embalagem', '')} {nome} {inf_add}")
     sufixo = f" - {sufixo_quantidade(qtd_emb)}"
     nome_sem_sufixo = re.sub(r"\s*-\s*(?:C/\s*\d+\s*UN|\d+\s*UN)\s*$", "", nome, flags=re.IGNORECASE).strip()
     base = nome_sem_sufixo[: max(1, 120 - len(sufixo))].rstrip()
@@ -591,7 +591,6 @@ def aplicar_regras_brinquedo(session, prod_id, nome_prod):
                 json={"categoria": {"id": CATEGORIA_BRINQUEDO_ID}},
             )
             time.sleep(0.20)
-        # Preenche ANATEL = Nao / Nao se aplica para todos os produtos sem radiofrequencia
         req_bling(
             session,
             "PATCH",
@@ -796,7 +795,10 @@ def enviar_fotos_lote_bling(
             trib = aplicar_tributacao_base(dict(data_prod.get("tributacao") or {}), ncm, cest)
 
             specs = extrair_especificacoes(item, data_prod)
-            qtd_emb = extrair_qtd_embalagem(item, f"{data_prod.get('nome', '')} {item.get('embalagem', '')}")
+            qtd_emb = extrair_qtd_embalagem(
+                item,
+                f"{item.get('embalagem', '')} {data_prod.get('nome', '')} {item.get('descricao', '')}",
+            )
             nome_formatado = montar_nome_produto(item, sku, qtd_emb)
             desc_formatada = montar_descricao_produto(item, sku, nome_formatado, ncm, cest, specs, qtd_emb)
             gtin = extrair_gtin_valido(item, data_prod)
@@ -857,7 +859,10 @@ def auditar_e_corrigir_existentes(session, skus_no_bling, mapa_reval, verificado
             ncm = normalizar_ncm(item, trib_orig.get("ncm"))
             cest = resolver_cest(item, ncm, data_prod)
             specs = extrair_especificacoes(item, data_prod)
-            qtd_emb = extrair_qtd_embalagem(item, f"{data_prod.get('nome', '')} {item.get('embalagem', '')}")
+            qtd_emb = extrair_qtd_embalagem(
+                item,
+                f"{item.get('embalagem', '')} {data_prod.get('nome', '')} {item.get('descricao', '')}",
+            )
             nome_esperado = montar_nome_produto(item, sku, qtd_emb)
             desc_atual = str(data_prod.get("descricaoCurta") or "").strip()
             desc_esperada = montar_descricao_produto(item, sku, nome_esperado, ncm, cest, specs, qtd_emb)
@@ -1012,7 +1017,10 @@ def sincronizar():
         ncm = normalizar_ncm(item)
         cest = resolver_cest(item, ncm)
         specs = extrair_especificacoes(item)
-        qtd_emb = extrair_qtd_embalagem(item, f"{item.get('nome', '')} {item.get('descricao', '')} {item.get('embalagem', '')}")
+        qtd_emb = extrair_qtd_embalagem(
+            item,
+            f"{item.get('embalagem', '')} {item.get('nome', '')} {item.get('descricao', '')}",
+        )
         nome_prod = montar_nome_produto(item, sku, qtd_emb)
         desc_prod = montar_descricao_produto(item, sku, nome_prod, ncm, cest, specs, qtd_emb)
         gtin = extrair_gtin_valido(item)
@@ -1052,7 +1060,10 @@ def sincronizar():
                         trib = aplicar_tributacao_base(dict(data_prod.get("tributacao") or {}), ncm, cest_final)
                         specs_final = extrair_especificacoes(item, data_prod)
                         gtin_final = extrair_gtin_valido(item, data_prod)
-                        qtd_final = extrair_qtd_embalagem(item, f"{nome_prod} {item.get('embalagem', '')}")
+                        qtd_final = extrair_qtd_embalagem(
+                            item,
+                            f"{item.get('embalagem', '')} {nome_prod} {item.get('descricao', '')}",
+                        )
                         nome_final = montar_nome_produto(item, sku, qtd_final)
                         desc_final = montar_descricao_produto(item, sku, nome_final, ncm, cest_final, specs_final, qtd_final)
 
