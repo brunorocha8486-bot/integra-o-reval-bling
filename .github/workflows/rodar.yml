@@ -2,7 +2,7 @@ name: Sincronizar Reval com Bling
 
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '0 * * * *' # Runs every hour
   workflow_dispatch:
     inputs:
       modo_fotos:
@@ -16,17 +16,21 @@ on:
       max_segundos:
         description: 'Tempo maximo do script em segundos'
         required: false
-        default: '1900'
-      filtro_texto:
-        description: 'Ex.: piscina (vazio para todos)'
+        default: '1980'
+      auditar_existentes:
+        description: '1 para auditar e corrigir produtos existentes no Bling'
         required: false
-        default: ''
-      filtro_excluir:
-        description: 'Termos separados por virgula para ignorar'
+        default: '0'
+      cadastro_novos:
+        description: '1 para cadastrar novos, 0 para pausar novos'
         required: false
-        default: 'cadeira,guarda-sol,guarda sol,acessorio,balao'
-      preencher_marca:
-        description: '1 para preencher marca, 0 para manter'
+        default: '1'
+      atualizar_estoque:
+        description: '1 para atualizar estoque, 0 para focar em auditoria/fotos'
+        required: false
+        default: '1'
+      forcar_fotos_existentes:
+        description: '1 para reavaliar fotos em produtos existentes'
         required: false
         default: '1'
 
@@ -36,10 +40,14 @@ permissions:
 jobs:
   sincronizar:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
+
     steps:
       - name: Baixar codigo
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -48,7 +56,7 @@ jobs:
 
       - name: Instalar dependencias
         run: |
-          python -m pip install --upgrade pip
+          pip install --upgrade pip
           pip install requests urllib3 pillow
 
       - name: Executar sincronizacao Reval -> Bling
@@ -60,26 +68,26 @@ jobs:
           BLING_AUTH_CODE: ${{ secrets.BLING_AUTH_CODE }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          MODO_FOTOS: ${{ github.event.inputs.modo_fotos || '0' }}
-          MAX_SEGUNDOS_EXECUCAO: ${{ github.event.inputs.max_segundos || '2400' }}
-          MAX_SEGUNDOS_FOTOS_EXISTENTES: "1200"
-          LIMITE_PUT_POR_RODADA: ${{ github.event.inputs.limite_put || '600' }}
-          LIMITE_FOTOS_EXISTENTES_POR_RODADA: "500"
-          LIMITE_FOTOS_NO_MODO_NORMAL: "300"
-          FORCAR_ATUALIZAR_ESPEC: "0"
-          CADASTRO_NOVOS_HABILITADO: "1"
-          PREENCHER_MARCA: ${{ github.event.inputs.preencher_marca || '1' }}
-          FILTRO_TEXTO: ${{ github.event.inputs.filtro_texto || '' }}
-          FILTRO_EXCLUIR: ${{ github.event.inputs.filtro_excluir || 'cadeira,guarda-sol,guarda sol,acessorio,balao' }}
-        run: python sincronizar.py
+          GITHUB_BRANCH: main
+          MODO_FOTOS: ${{ inputs.modo_fotos || '0' }}
+          LIMITE_PUT_POR_RODADA: ${{ inputs.limite_put || '600' }}
+          MAX_SEGUNDOS_EXECUCAO: ${{ inputs.max_segundos || '1980' }}
+          AUDITAR_EXISTENTES: ${{ inputs.auditar_existentes || '0' }}
+          CADASTRO_NOVOS_HABILITADO: ${{ inputs.cadastro_novos || '1' }}
+          ATUALIZAR_ESTOQUE_SEMPRE: ${{ inputs.atualizar_estoque || '1' }}
+          FORCAR_FOTOS_EXISTENTES: ${{ inputs.forcar_fotos_existentes || '1' }}
+        run: |
+          python sincronizar.py
 
       - name: Salvar token atualizado do Bling e caches
         run: |
           git config --global user.name "Robo Reval"
-          git config --global user.email "robo@users.noreply.github.com"
-          git add bling_tokens.json estoque_cache.json ncm_verificados.json fotos_enviadas_bling.json fotos/index.json 2>/dev/null || true
-          if ! git diff --cached --quiet; then
+          git config --global user.email "bot@github.com"
+          git add bling_tokens.json estoque_cache.json ncm_verificados.json fotos_enviadas_bling.json fotos/ 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "Sem alteracoes para salvar."
+          else
             git commit -m "Atualiza token Bling e caches"
-            git pull --rebase --autostash origin main || true
+            git pull --rebase --autostash origin main
             git push origin HEAD:main
           fi
