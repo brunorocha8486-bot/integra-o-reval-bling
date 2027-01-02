@@ -33,6 +33,10 @@ on:
         description: '1 para reavaliar fotos em produtos existentes'
         required: false
         default: '1'
+      reverso_fotos:
+        description: '1 para varrer fotos de tras para frente, 0 para ordem normal'
+        required: false
+        default: '0'
 
 permissions:
   contents: write
@@ -76,6 +80,7 @@ jobs:
           CADASTRO_NOVOS_HABILITADO: ${{ inputs.cadastro_novos || '1' }}
           ATUALIZAR_ESTOQUE_SEMPRE: ${{ inputs.atualizar_estoque || '1' }}
           FORCAR_FOTOS_EXISTENTES: ${{ inputs.forcar_fotos_existentes || '1' }}
+          REVERSO_FOTOS: ${{ inputs.reverso_fotos || '0' }}
         run: |
           python sincronizar.py
 
