@@ -1243,4 +1243,3 @@ def sincronizar():
 
 if __name__ == "__main__":
     sincronizar()
-```[cite: 23]
