@@ -1244,5 +1244,3 @@ def sincronizar():
 if __name__ == "__main__":
     sincronizar()
 ```[cite: 23]
-
-* Se na primeira rodada com `MODO_FOTOS=1` ainda sobrarem itens nas páginas finais, rode a seguinte com `REVERSO_FOTOS=1` para atacar de trás para a frente.
